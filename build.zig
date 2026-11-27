@@ -62,6 +62,16 @@ pub fn build(b: *Build) void {
     build_debug.dependOn(&install_debug.step);
     build_debug.dependOn(&b.addInstallFile(debug_iso, "leeloo-debug.iso").step);
 
+    const unit_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/tests.zig"),
+            .target = b.graph.host,
+            .optimize = .Debug,
+        }),
+    });
+    const run_unit_tests = b.addRunArtifact(unit_tests);
+    b.step("test", "Run unit tests for kernel components").dependOn(&run_unit_tests.step);
+
     const clean = b.addSystemCommand(&.{ "rm", "-rf", "zig-out", ".zig-cache" });
     b.step("clean", "Remove generated build artifacts").dependOn(&clean.step);
 }

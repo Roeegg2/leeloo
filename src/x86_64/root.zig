@@ -4,7 +4,6 @@ const serial = @import("serial.zig");
 const idt = @import("idt.zig");
 
 pub fn init() void {
-    serial.init() catch unreachable;
     gdt.load();
     idt.init();
 }
