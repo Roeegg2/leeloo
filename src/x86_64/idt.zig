@@ -123,11 +123,6 @@ pub fn init() void {
         : .{ .memory = true });
 
     serial.kprint("IDT loaded!\n", .{});
-
-    registerInterruptHandler(0x80, testInterruptHandler);
-
-    // trigger test
-    asm volatile ("int $0x80");
 }
 
 // do some shit and then call the actual handler
@@ -138,7 +133,7 @@ export fn commonIsrHandler(frame: *InterruptFrame) void {
     if (handlers[vector]) |handler| {
         handler(frame);
     } else if (vector < 32) {
-        @panic("unhandeled interrupt encountered");
+        @panic("unhandeled exception recieved");
     }
 }
 
@@ -152,11 +147,11 @@ fn makeUniqueIsrStub(comptime vector: u8) *const fn () callconv(.naked) void {
     return struct {
         fn uniqueStub() callconv(.naked) void {
             asm volatile (
-                // push a dummy error code 42 if needed
+            // push a dummy error code 42 if needed
                 (if (has_error_code) "" else "pushq $42\n") ++
-                // push the interrupt vector number
+                    // push the interrupt vector number
                     \\pushq %[vec]
-                // jump over to the stub
+                    // jump over to the stub
                     \\jmp commonIsrStub
                 :
                 // make sure the value we push is a u64 and not a sign extended value
@@ -206,11 +201,6 @@ export fn commonIsrStub() callconv(.naked) void {
         \\addq $16, %rsp
         \\iretq
     );
-}
-
-fn testInterruptHandler(frame: *InterruptFrame) void {
-    _ = frame;
-    serial.kprint("TEST!\n", .{});
 }
 
 // COMPTIME TESTS

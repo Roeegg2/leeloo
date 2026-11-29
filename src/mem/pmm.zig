@@ -5,7 +5,7 @@ const serial = @import("../x86_64/serial.zig");
 
 const FRAME_SIZE: usize = 0x1000;
 
-pub const Error = error {
+pub const Error = error{
     out_of_memory,
 };
 
@@ -30,7 +30,7 @@ pub const BumpAllocator = struct {
         const curr = std.mem.alignForward(u64, best.base, FRAME_SIZE);
         const end = std.mem.alignBackward(u64, best.base + best.length, FRAME_SIZE);
 
-        serial.kprint("Bump PMM with start=0x{x} and frame count={}\n", .{curr, (end -| curr) / FRAME_SIZE});
+        serial.kprint("Bump PMM with start=0x{x} and frame count={}\n", .{ curr, (end -| curr) / FRAME_SIZE });
 
         return .{
             .curr = curr,
@@ -55,4 +55,4 @@ pub const BumpAllocator = struct {
     }
 };
 
-pub var allocator: BumpAllocator  = undefined;
+pub var allocator: BumpAllocator = undefined;

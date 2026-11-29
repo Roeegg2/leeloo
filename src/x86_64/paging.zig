@@ -5,7 +5,7 @@ const serial = @import("serial.zig");
 
 pub var hhdm_offset: u64 = undefined;
 
-pub const Error = error {
+pub const Error = error{
     not_aligned,
     already_mapped,
     already_unmapped,
@@ -13,17 +13,17 @@ pub const Error = error {
 };
 
 pub const PageSize = enum(u64) {
-     base = 0x1000,
-     huge = 0x20_0000,
-     gigantic = 0x4000_0000,
+    base = 0x1000,
+    huge = 0x20_0000,
+    gigantic = 0x4000_0000,
 
-     fn finalLevel(self: PageSize) u8 {
-         return switch(self) {
-             .base => 1,
-             .huge => 2,
-             .gigantic => 3,
-         };
-     }
+    fn finalLevel(self: PageSize) u8 {
+        return switch (self) {
+            .base => 1,
+            .huge => 2,
+            .gigantic => 3,
+        };
+    }
 };
 
 pub const Flags = packed struct {
@@ -70,7 +70,6 @@ const Entry = packed struct(u64) {
     fn getAddr(self: Self) u64 {
         return @as(u64, self.addr) << 12;
     }
-
 };
 
 fn getIndexOfLevel(addr: mem.VirtAddr, level: usize) u9 {
@@ -109,7 +108,7 @@ fn trudgePageTable(addr: mem.VirtAddr, size: PageSize) !*Entry {
                 .writable = true,
                 .no_execute = false,
             });
-        } 
+        }
         // when a page is marked as `huge`, it means it's the last page. but if we're still in the
         // the loop, it means we have yet to reach what SHOULD'VE been the last level...
         if (entry.huge)
@@ -130,7 +129,7 @@ fn createTable() !mem.PhysAddr {
 }
 
 pub fn map(virt_addr: mem.VirtAddr, phys_addr: mem.PhysAddr, size: PageSize, flags: Flags) !void {
-    if (!std.mem.isAligned(virt_addr, @intFromEnum(size)) or !std.mem.isAligned(phys_addr, @intFromEnum(size)))
+    if (!std.mem.isAligned(virt_addr, @backingInt(size)) or !std.mem.isAligned(phys_addr, @backingInt(size)))
         return Error.not_aligned;
 
     const entry = try trudgePageTable(virt_addr, size);
@@ -144,7 +143,7 @@ pub fn map(virt_addr: mem.VirtAddr, phys_addr: mem.PhysAddr, size: PageSize, fla
 }
 
 pub fn unmap(virt_addr: mem.VirtAddr, size: PageSize) !void {
-    if (!std.mem.isAligned(virt_addr, @intFromEnum(size)))
+    if (!std.mem.isAligned(virt_addr, @backingInt(size)))
         return Error.not_aligned;
 
     const entry = try walkPageTable(virt_addr, size);
@@ -153,7 +152,7 @@ pub fn unmap(virt_addr: mem.VirtAddr, size: PageSize) !void {
         return Error.already_unmapped;
     // making sure `size` and huge bit are in congruous (`walkPageTable doesn't check the returned
     // entry!!!)
-    if ((size != .base) != entry.huge) 
+    if ((size != .base) != entry.huge)
         return Error.wrong_size_of_mapping;
 
     // NOTE technically we can just .present = false, but this is prone to leaks and stuff so
@@ -166,7 +165,9 @@ pub fn unmap(virt_addr: mem.VirtAddr, size: PageSize) !void {
 }
 
 fn getPml4() *Table {
-    const cr3_raw = asm volatile ("mov %%cr3, %[ret]" : [ret] "=r" (-> u64));
+    const cr3_raw = asm volatile ("mov %%cr3, %[ret]"
+        : [ret] "=r" (-> u64),
+    );
     // NOTE technically CR3 doesn't follow the `Entry` format, but it the address fields fit so it's
     // just safer to cast and use that way
     const entry: Entry = @bitCast(cr3_raw);
@@ -177,12 +178,14 @@ fn loadPml4(addr: mem.PhysAddr) void {
     asm volatile ("mov %[pml4], %%cr3"
         :
         : [pml4] "r" (addr),
-        : .{ .memory = true }
-    );
+        : .{ .memory = true });
 }
 
 fn invlpg(addr: mem.VirtAddr) void {
-    asm volatile ("invlpg (%[addr])" : : [addr] "r" (addr) : .{ .memory = true });
+    asm volatile ("invlpg (%[addr])"
+        :
+        : [addr] "r" (addr),
+        : .{ .memory = true });
 }
 
 fn enablePge() void {
@@ -203,8 +206,6 @@ pub fn initFromLimine() !void {
     // some of the pages are global right now. either way I'm setting it up because why not :)
     enablePge();
 
-    //TODO setup IA32_EFER setup for NX bit
-    //TODO make sure CR4.PGE is enabled
     const new_pml4_phys = try createTable();
     const new_pml4: *Table = @ptrFromInt(new_pml4_phys + hhdm_offset);
     const old_pml4 = getPml4();
@@ -217,24 +218,40 @@ pub fn initFromLimine() !void {
     loadPml4(new_pml4_phys);
 
     serial.kprint("Paging initialized!\n", .{});
-
-    testPaging();
 }
 
-fn testPaging() void {
-    const phys_addr = pmm.allocator.alloc() catch @panic("NOOOOO");
-    const virt_addr = 0x0000700000000000;
-    const flags = Flags {
-        .writable = true,
-        .user = false,
-        .no_execute = false,
-    };
-    map(virt_addr, phys_addr, PageSize.base, flags) catch @panic("noooooo");
-    const p: *u8 = @ptrFromInt(virt_addr);
-    serial.kprint("ok this is p before: {}\n", .{p.*});
-    p.* = 53;
-    serial.kprint("ok this is p after: {}\n", .{p.*});
-    unmap(virt_addr, PageSize.base) catch @panic("noOoOoO");
-    serial.kprint("lets see if we segfault!\n", .{});
-    p.* = 40;
+comptime {
+    const assert = std.debug.assert;
+
+    assert(@sizeOf(Entry) == 8);
+    assert(@sizeOf(Table) == 4096);
+    assert(@bitOffsetOf(Entry, "present") == 0);
+    assert(@bitOffsetOf(Entry, "writable") == 1);
+    assert(@bitOffsetOf(Entry, "user") == 2);
+    assert(@bitOffsetOf(Entry, "huge") == 7);
+    assert(@bitOffsetOf(Entry, "global") == 8);
+    assert(@bitOffsetOf(Entry, "addr") == 12);
+    assert(@bitOffsetOf(Entry, "no_execute") == 63);
+
+    // test flag and addr encoding
+    const max_phys: u64 = 0x000F_FFFF_FFFF_F000;
+    const e = Entry.init(max_phys, .{ .writable = true, .no_execute = true });
+    const raw: u64 = @bitCast(e);
+    assert(e.getAddr() == max_phys);
+    assert(raw == (max_phys | (1 << 0) | (1 << 1) | (1 << 63)));
+
+    // check level indexing
+    const hhdm_start: u64 = 0xFFFF_8000_0000_0000;
+    assert(getIndexOfLevel(hhdm_start, 4) == 256);
+    assert(getIndexOfLevel(hhdm_start, 3) == 0);
+    assert(getIndexOfLevel(hhdm_start, 2) == 0);
+    assert(getIndexOfLevel(hhdm_start, 1) == 0);
+    const last_lower_page: u64 = 0x0000_7FFF_FFFF_F000;
+    assert(getIndexOfLevel(last_lower_page, 4) == 255);
+    assert(getIndexOfLevel(last_lower_page, 1) == 511);
+
+    // page size final levels (had a typo so wrote a test!)
+    assert(PageSize.base.finalLevel() == 1);
+    assert(PageSize.huge.finalLevel() == 2);
+    assert(PageSize.gigantic.finalLevel() == 3);
 }

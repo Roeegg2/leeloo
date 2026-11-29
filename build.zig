@@ -1,14 +1,13 @@
 const std = @import("std");
 const Build = std.Build;
 
-// Project layout.
 const kernel_root = "src/main.zig";
-const kernel_entry = "kmain"; // must match ENTRY() in linker.ld
+// must match ENTRY() in linker.ld
+const kernel_entry = "kmain";
 const linker_script = "linker.ld";
 const limine_conf = "limine.conf";
 const make_iso_script = "scripts/make-iso.sh";
 
-// QEMU flags shared by every run/debug step. The ISO is appended after `-cdrom`.
 const qemu_base_args = [_][]const u8{
     "qemu-system-x86_64",
     "-m",
@@ -18,7 +17,6 @@ const qemu_base_args = [_][]const u8{
     "-boot",
     "d",
     "-no-reboot",
-    "-no-shutdown",
 };
 
 pub fn build(b: *Build) void {
@@ -36,17 +34,18 @@ pub fn build(b: *Build) void {
     const limine_module = limine_zig.module("limine");
 
     // Kernel (honours -Doptimize) -> installed into zig-out/
-    const kernel = addKernel(b, "kernel", target, optimize, limine_module);
+    const kernel = addKernel(b, "kernel", target, optimize, limine_module, false);
     b.installArtifact(kernel);
 
-    const run = addQemu(b, addIso(b, kernel, "leeloo.iso"), &.{});
+    const run = addQemu(b, addIso(b, kernel, "leeloo.iso"), &.{"-no-shutdown"});
     b.step("run", "Run the kernel in QEMU").dependOn(&run.step);
 
-    const debug_kernel = addKernel(b, "kernel-debug", target, .Debug, limine_module);
+    const debug_kernel = addKernel(b, "kernel-debug", target, .Debug, limine_module, false);
     const install_debug = b.addInstallArtifact(debug_kernel, .{});
     const debug_iso = addIso(b, debug_kernel, "leeloo-debug.iso");
 
     const debug = addQemu(b, debug_iso, &.{
+        "-no-shutdown",
         "-s",
         "-S",
         "-d",
@@ -57,20 +56,23 @@ pub fn build(b: *Build) void {
     debug.step.dependOn(&install_debug.step);
     b.step("debug", "Run the debug kernel in QEMU, paused for GDB").dependOn(&debug.step);
 
-    // Build only, no QEMU. Terminates, so it's safe to call from nvim synchronously.
     const build_debug = b.step("build-debug", "Build debug kernel + ISO without running QEMU");
     build_debug.dependOn(&install_debug.step);
     build_debug.dependOn(&b.addInstallFile(debug_iso, "leeloo-debug.iso").step);
 
-    const unit_tests = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/tests.zig"),
-            .target = b.graph.host,
-            .optimize = .Debug,
-        }),
+    const test_kernel = addKernel(b, "kernel-test", target, .Debug, limine_module, true);
+    const test_iso = addIso(b, test_kernel, "leeloo-test.iso");
+    const run_tests = b.addSystemCommand(&.{
+        "sh",
+        "-c",
+        \\qemu-system-x86_64 -m 1G -cpu qemu64,+pdpe1gb -serial stdio -boot d -no-reboot -display none -device isa-debug-exit,iobase=0xf4,iosize=0x04 -cdrom "$1"; [ $? -eq 33 ]
+        ,
+        "--",
     });
-    const run_unit_tests = b.addRunArtifact(unit_tests);
-    b.step("test", "Run unit tests for kernel components").dependOn(&run_unit_tests.step);
+    run_tests.expectExitCode(33);
+    run_tests.addFileArg(test_iso);
+    run_tests.stdio = .inherit;
+    b.step("test", "Run automated kernel tests in QEMU").dependOn(&run_tests.step);
 
     const clean = b.addSystemCommand(&.{ "rm", "-rf", "zig-out", ".zig-cache" });
     b.step("clean", "Remove generated build artifacts").dependOn(&clean.step);
@@ -95,7 +97,11 @@ fn addKernel(
     target: Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
     limine: *Build.Module,
+    test_mode: bool,
 ) *Build.Step.Compile {
+    const options = b.addOptions();
+    options.addOption(bool, "test_mode", test_mode);
+
     const exe = b.addExecutable(.{
         .name = name,
         .root_module = b.createModule(.{
@@ -107,6 +113,7 @@ fn addKernel(
             .red_zone = false,
             .imports = &.{
                 .{ .name = "limine", .module = limine },
+                .{ .name = "build_options", .module = options.createModule() },
             },
         }),
         .use_llvm = true,

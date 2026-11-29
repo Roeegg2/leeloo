@@ -1,9 +1,11 @@
+const build_options = @import("build_options");
 const std = @import("std");
 const limine = @import("limine");
 const arch = @import("x86_64/root.zig");
 const paging = @import("x86_64/paging.zig");
 const serial = @import("x86_64/serial.zig");
 const pmm = @import("mem/pmm.zig");
+const test_runner = @import("tests/runner.zig");
 
 export var start_marker: limine.RequestsStartMarker linksection(".limine_requests_start") = .{};
 export var end_marker: limine.RequestsEndMarker linksection(".limine_requests_end") = .{};
@@ -14,34 +16,23 @@ export var memmap_request: limine.MemoryMapRequest linksection(".limine_requests
 export var hhdm_request: limine.HhdmRequest linksection(".limine_requests") = .{};
 
 export fn kmain() noreturn {
+    // first, init serial since it doesn't require anything from qemu
+    serial.init() catch @panic("Cannot initialize serial logging driver");
+
     if (!base_revision.isSupported()) {
         @panic("Base revision not supported");
     }
 
-    if (framebuffer_request.response) |framebuffer_response| {
-        const framebuffer = framebuffer_response.getFramebuffers()[0];
-        for (0..100) |i| {
-            const fb_ptr: [*]volatile u32 = @ptrCast(@alignCast(framebuffer.address));
-            fb_ptr[i * (framebuffer.pitch / 4) + i] = 0xffffff;
-        }
-    } else {
-        @panic("Framebuffer response not present");
-    }
-
-    serial.init() catch @panic("Cannot initialize serial logging driver");
-
-    const memmap = memmap_request.response orelse @panic("Limine memory map not available");
+    const hhdm = hhdm_request.response orelse @panic("limine HHDM not available");
+    const memmap = memmap_request.response orelse @panic("limine memory map not available");
 
     pmm.allocator = .initFromLimine(memmap.getEntries());
 
-    arch.init();
+    arch.init(hhdm.offset);
 
-    const hhdm = hhdm_request.response orelse @panic("Limine HHDM not available");
-    paging.hhdm_offset = hhdm.offset;
+    if (build_options.test_mode) test_runner.runAll();
 
-    paging.initFromLimine() catch @panic("MAPPING FAILED!!!! PANIICCCC");
-
-    serial.kprint("HALLO\n", .{});
+    serial.kprint("<<<reached kernel end>>>\n", .{});
 
     arch.hcf();
 }
@@ -55,6 +46,11 @@ pub fn panic(msg: []const u8, error_return_trace: ?*std.builtin.StackTrace, ret_
 
     serial.kprint("KERNEL PANIC: {s}\n", .{msg});
 
-    // "showdowns" are a better way than "meltdowns" when panicking because that way we don't damage anything!
+    if (build_options.test_mode) {
+        serial.kprint("Recieved kernel panic in the middle of a test. stopping...\n", .{});
+        test_runner.exitQemu(.failure);
+    }
+
+    // "shutdowns" are better than "meltdowns" when panicking because that way we don't damage anything!
     arch.hcf();
 }
