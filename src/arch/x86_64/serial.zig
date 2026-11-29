@@ -41,8 +41,6 @@ pub fn init() !void {
     }
 
     outb(COM1 + MODEM_CTRL_REG, 0x0f);
-
-    kprint("Serial initialized!\n", .{});
 }
 
 const Writer = struct {
@@ -77,7 +75,7 @@ const Writer = struct {
 };
 
 // CONCURRENCY lock before accessing to prevent buffer corruption
-pub fn kprint(comptime fmt: []const u8, args: anytype) void {
+pub fn printFmt(comptime fmt: []const u8, args: anytype) void {
     var buf: [256]u8 = undefined;
     var cw = Writer.init(&buf);
     cw.interface.print(fmt, args) catch unreachable;

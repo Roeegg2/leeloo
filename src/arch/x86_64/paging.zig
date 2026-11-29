@@ -1,7 +1,5 @@
 const std = @import("std");
-const mem = @import("../mem/root.zig");
-const pmm = @import("../mem/pmm.zig");
-const serial = @import("serial.zig");
+const mem = @import("kernel").mem;
 
 pub var hhdm_offset: u64 = undefined;
 
@@ -121,7 +119,7 @@ fn trudgePageTable(addr: mem.VirtAddr, size: PageSize) !*Entry {
 }
 
 fn createTable() !mem.PhysAddr {
-    const addr = try pmm.allocator.alloc();
+    const addr = try mem.pmm.allocator.alloc();
     const table: *Table = @ptrFromInt(addr + hhdm_offset);
     @memset(table, Entry{});
 
@@ -217,7 +215,7 @@ pub fn initFromLimine() !void {
 
     loadPml4(new_pml4_phys);
 
-    serial.kprint("Paging initialized!\n", .{});
+    std.log.info("Paging initialized!", .{});
 }
 
 comptime {

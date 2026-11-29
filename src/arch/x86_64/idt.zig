@@ -1,5 +1,3 @@
-const root = @import("root.zig");
-const serial = @import("serial.zig");
 const gdt = @import("gdt.zig");
 const std = @import("std");
 
@@ -122,7 +120,7 @@ pub fn init() void {
         : [idtr] "*m" (idtr),
         : .{ .memory = true });
 
-    serial.kprint("IDT loaded!\n", .{});
+    std.log.info("IDT loaded!", .{});
 }
 
 // do some shit and then call the actual handler

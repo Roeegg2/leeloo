@@ -1,10 +1,9 @@
-const mem = @import("../mem/root.zig");
-const pmm = @import("../mem/pmm.zig");
-const paging = @import("../x86_64/paging.zig");
+const mem = @import("kernel").mem;
 const runner = @import("runner.zig");
-const idt = @import("../x86_64/idt.zig");
+const paging = @import("../arch/x86_64/paging.zig");
+const idt = @import("../arch/x86_64/idt.zig");
 
-pub const test_suite = runner.TestSuite {
+pub const test_suite = runner.TestSuite{
     .set_up_env = setUpEnv,
     .tests = &tests,
 };
@@ -60,10 +59,10 @@ fn testAlignment() !void {
 
 fn testBaseMapUnmapAndTlb() !void {
     const virt = TEST_BASE;
-    const frame_a = try pmm.allocator.alloc();
-    defer pmm.allocator.free(frame_a) catch {};
-    const frame_b = try pmm.allocator.alloc();
-    defer pmm.allocator.free(frame_b) catch {};
+    const frame_a = try mem.pmm.allocator.alloc();
+    defer mem.pmm.allocator.free(frame_a) catch {};
+    const frame_b = try mem.pmm.allocator.alloc();
+    defer mem.pmm.allocator.free(frame_b) catch {};
 
     try paging.map(virt, frame_a, .base, .{ .writable = true });
     const ptr: *volatile u64 = @ptrFromInt(virt);
@@ -84,8 +83,8 @@ fn testBaseMapUnmapAndTlb() !void {
 
 fn testDoubleMapAndUnmap() !void {
     const virt = TEST_BASE + 0x1000;
-    const frame = try pmm.allocator.alloc();
-    defer pmm.allocator.free(frame) catch {};
+    const frame = try mem.pmm.allocator.alloc();
+    defer mem.pmm.allocator.free(frame) catch {};
 
     try runner.expectError(paging.Error.already_unmapped, paging.unmap(virt, .base));
 
@@ -124,8 +123,8 @@ fn testWrongSizeErrors() !void {
     try runner.expectError(paging.Error.wrong_size_of_mapping, paging.unmap(virt_2m, .base));
     try paging.unmap(virt_2m, .huge);
 
-    const frame = try pmm.allocator.alloc();
-    defer pmm.allocator.free(frame) catch {};
+    const frame = try mem.pmm.allocator.alloc();
+    defer mem.pmm.allocator.free(frame) catch {};
     try paging.map(virt_2m, frame, .base, .{});
     defer paging.unmap(virt_2m, .base) catch {};
     try runner.expectError(paging.Error.wrong_size_of_mapping, paging.unmap(virt_2m, .huge));
@@ -133,8 +132,8 @@ fn testWrongSizeErrors() !void {
 
 fn testWriteProtection() !void {
     const virt = TEST_BASE + 0x2000;
-    const frame = try pmm.allocator.alloc();
-    defer pmm.allocator.free(frame) catch {};
+    const frame = try mem.pmm.allocator.alloc();
+    defer mem.pmm.allocator.free(frame) catch {};
 
     @as(*volatile u64, @ptrFromInt(frame + paging.hhdm_offset)).* = 0xDEADBEEF;
 
@@ -150,8 +149,8 @@ fn testWriteProtection() !void {
 
 fn testNoExecute() !void {
     const virt = TEST_BASE + 0x3000;
-    const frame = try pmm.allocator.alloc();
-    defer pmm.allocator.free(frame) catch {};
+    const frame = try mem.pmm.allocator.alloc();
+    defer mem.pmm.allocator.free(frame) catch {};
 
     @as(*volatile u8, @ptrFromInt(frame + paging.hhdm_offset)).* = 0xC3; // `ret`
 
@@ -234,4 +233,3 @@ fn readCr2() u64 {
         : [ret] "=r" (-> u64),
     );
 }
-

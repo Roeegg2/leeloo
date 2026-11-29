@@ -1,5 +1,5 @@
-const arch = @import("../x86_64/root.zig");
-const serial = @import("../x86_64/serial.zig");
+const std = @import("std");
+const arch = @import("kernel").arch;
 const paging_tests = @import("paging.zig");
 
 pub const QemuExitCode = enum(u32) {
@@ -27,19 +27,19 @@ pub fn runAll() noreturn {
         total += suite.tests.len;
     }
 
-    serial.kprint("\n=== Running {d} Kernel Tests ===\n", .{total});
+    std.log.info("=== Running {d} Kernel Tests ===", .{total});
     for (suites) |suite| {
         suite.set_up_env();
         for (suite.tests) |t| {
-            serial.kprint("[ RUN  ] {s}\n", .{t.name});
+            std.log.info("[ RUN  ] {s}", .{t.name});
             t.func() catch |err| {
-                serial.kprint("[ FAIL ] {s}: {s}\n", .{ t.name, @errorName(err) });
+                std.log.err("[ FAIL ] {s}: {s}", .{ t.name, @errorName(err) });
                 exitQemu(.failure);
             };
-            serial.kprint("[ PASS ] {s}\n", .{t.name});
+            std.log.info("[ PASS ] {s}", .{t.name});
         }
     }
-    serial.kprint("=== All {d} Tests Passed ===\n\n", .{total});
+    std.log.info("=== All {d} Tests Passed ===\n", .{total});
     exitQemu(.success);
 }
 
@@ -55,18 +55,18 @@ pub fn expectEqual(expected: anytype, actual: anytype) !void {
     const T = @TypeOf(actual);
     const exp: T = expected;
     if (exp != actual) {
-        serial.kprint("  expected {any}, got {any}\n", .{ exp, actual });
+        std.log.err("  expected {any}, got {any}", .{ exp, actual });
         return error.AssertionFailed;
     }
 }
 
 pub fn expectError(expected_err: anyerror, actual_union: anytype) !void {
     if (actual_union) |_| {
-        serial.kprint("  expected error.{s}, but succeeded\n", .{@errorName(expected_err)});
+        std.log.err("  expected error.{s}, but succeeded", .{@errorName(expected_err)});
         return error.ExpectedErrorNotReturned;
     } else |actual_err| {
         if (actual_err != expected_err) {
-            serial.kprint("  expected error.{s}, got error.{s}\n", .{ @errorName(expected_err), @errorName(actual_err) });
+            std.log.err("  expected error.{s}, got error.{s}", .{ @errorName(expected_err), @errorName(actual_err) });
             return error.WrongErrorReturned;
         }
     }

@@ -1,11 +1,12 @@
 const build_options = @import("build_options");
 const std = @import("std");
 const limine = @import("limine");
-const arch = @import("x86_64/root.zig");
-const paging = @import("x86_64/paging.zig");
-const serial = @import("x86_64/serial.zig");
-const pmm = @import("mem/pmm.zig");
 const test_runner = @import("tests/runner.zig");
+
+pub const arch = @import("arch/x86_64.zig");
+pub const serial = @import("arch/x86_64/serial.zig");
+pub const mem = @import("mem.zig");
+pub const panic = std.debug.FullPanic(kernelPanic);
 
 export var start_marker: limine.RequestsStartMarker linksection(".limine_requests_start") = .{};
 export var end_marker: limine.RequestsEndMarker linksection(".limine_requests_end") = .{};
@@ -26,31 +27,43 @@ export fn kmain() noreturn {
     const hhdm = hhdm_request.response orelse @panic("limine HHDM not available");
     const memmap = memmap_request.response orelse @panic("limine memory map not available");
 
-    pmm.allocator = .initFromLimine(memmap.getEntries());
+    mem.pmm.allocator = .initFromLimine(memmap.getEntries());
 
     arch.init(hhdm.offset);
 
     if (build_options.test_mode) test_runner.runAll();
 
-    serial.kprint("<<<reached kernel end>>>\n", .{});
+    std.log.info("<<<reached kernel end>>>\n", .{});
 
     arch.hcf();
 }
 
-pub fn panic(msg: []const u8, error_return_trace: ?*std.builtin.StackTrace, ret_addr: ?usize) noreturn {
-    _ = error_return_trace;
-    _ = ret_addr;
-
+pub fn kernelPanic(msg: []const u8, _: ?usize) noreturn {
     // make sure we can panic without being disturbed
     asm volatile ("cli");
 
-    serial.kprint("KERNEL PANIC: {s}\n", .{msg});
+    std.log.err("KERNEL PANIC: {s}", .{msg});
 
     if (build_options.test_mode) {
-        serial.kprint("Recieved kernel panic in the middle of a test. stopping...\n", .{});
+        std.log.err("Recieved kernel panic in the middle of a test. Stopping...", .{});
         test_runner.exitQemu(.failure);
     }
 
     // "shutdowns" are better than "meltdowns" when panicking because that way we don't damage anything!
     arch.hcf();
+}
+
+pub const std_options: std.Options = .{
+    .log_level = .debug,
+    .logFn = kernelLog,
+};
+
+fn kernelLog(
+    comptime level: std.log.Level,
+    comptime scope: @TypeOf(.enum_literal),
+    comptime format: []const u8,
+    args: anytype,
+) void {
+    const scope_str = if (scope == .default) "" else "(" ++ @tagName(scope) ++ ") ";
+    serial.printFmt("[" ++ comptime level.asText() ++ "] " ++ scope_str ++ format ++ "\n", args);
 }

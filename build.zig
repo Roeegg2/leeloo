@@ -118,6 +118,7 @@ fn addKernel(
         }),
         .use_llvm = true,
     });
+    exe.root_module.addImport("kernel", exe.root_module);
     exe.setLinkerScript(b.path(linker_script));
     // Zig passes `--entry _start` to LLD by default, which overrides ENTRY() in the
     // linker script. Set it explicitly so the ELF gets the right entry point.

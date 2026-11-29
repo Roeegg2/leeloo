@@ -1,4 +1,3 @@
-const serial = @import("serial.zig");
 const std = @import("std");
 
 /// is this segment entry valid or not
@@ -156,7 +155,7 @@ pub fn load() void {
           .cc = true,
         });
 
-    serial.kprint("GDT loaded!\n", .{});
+    std.log.info("GDT loaded!", .{});
 
     const tss_selector: u16 = @offsetOf(Gdt, "tss");
     asm volatile ("ltr %[selector]"
@@ -164,7 +163,7 @@ pub fn load() void {
         : [selector] "r" (tss_selector),
         : .{ .memory = true });
 
-    serial.kprint("TSS loaded!\n", .{});
+    std.log.info("TSS loaded!", .{});
 }
 
 // COMPTIME TESTS
