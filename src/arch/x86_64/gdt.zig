@@ -1,33 +1,33 @@
 const std = @import("std");
 
 /// is this segment entry valid or not
-const ACCESS_P: u8 = 1 << 7;
+const access_present: u8 = 1 << 7;
 /// privilege levels:
-const ACCESS_RING_0: u8 = 0 << 5;
-const ACCESS_RING_3: u8 = 3 << 5;
+const access_ring_0: u8 = 0 << 5;
+const access_ring_3: u8 = 3 << 5;
 ///  code/data if true, TSS/LDT otherwise
-const ACCESS_DESCR_TYPE: u8 = 1 << 4;
+const access_descriptor_type: u8 = 1 << 4;
 /// if clear the segment is data segment, otherwise it's a code segment
-const ACCESS_E: u8 = 1 << 3;
+const access_executable: u8 = 1 << 3;
 // /// for data segments: direction bit - 1 if the segment grows down, and 0 for up
 // /// for code segments: sets min ring level (i.e max privilege level) in which code in this segment can be executed
 // const ACCESS_CONFORMING: u8     = 1 << 2;
 /// for code segments: marks whether the segment is also readable
 /// for data segments: marks whether the segment is also writeable
-const ACCESS_RW: u8 = 1 << 1;
+const access_read_write: u8 = 1 << 1;
 /// the CPU will set this bit if the segment is accessed
-const ACCESS_A: u8 = 1 << 0;
+const access_accessed: u8 = 1 << 0;
 /// sets the type of the entry as TSS (system segment descriptor)
-const SYSTEM_ACCESS_TYPE_TSS_AVAIL: u8 = 0x9;
+const system_access_tss_available: u8 = 0x9;
 
 /// the size `limit` is scaled by. 0 means 1 bytes (i.e no scaling), 1 means 4KiB (i.e page)
-const FLAGS_GRANULARITY_4K: u8 = 1 << 3;
-const FLAGS_SIZE_32: u8 = 1 << 2;
+const flag_granularity_4k: u8 = 1 << 3;
+const flag_size_32: u8 = 1 << 2;
 /// whether the descriptor is a 64-bit code segment or not (used for long/compatibility mode
 /// support)
-const FLAGS_LONG_MODE: u8 = 1 << 1;
+const flag_long_mode: u8 = 1 << 1;
 
-const KERNEL_STACK_SIZE: usize = 8192;
+const kernel_stack_size: usize = 8192;
 
 const Tss = extern struct {
     reserved0: u32 = 0,
@@ -80,23 +80,23 @@ pub const Gdt = extern struct {
 var gdt: Gdt = .{ .null_descr = .{}, .kernel_code = .{
     .limit_lo = 0xffff,
     .limit_hi = 0xf,
-    .access = ACCESS_P | ACCESS_RING_0 | ACCESS_DESCR_TYPE | ACCESS_E | ACCESS_RW | ACCESS_A,
-    .flags = FLAGS_GRANULARITY_4K | FLAGS_LONG_MODE,
+    .access = access_present | access_ring_0 | access_descriptor_type | access_executable | access_read_write | access_accessed,
+    .flags = flag_granularity_4k | flag_long_mode,
 }, .kernel_data = .{
     .limit_lo = 0xffff,
     .limit_hi = 0xf,
-    .access = ACCESS_P | ACCESS_RING_0 | ACCESS_DESCR_TYPE | ACCESS_RW | ACCESS_A,
-    .flags = FLAGS_GRANULARITY_4K | FLAGS_SIZE_32,
+    .access = access_present | access_ring_0 | access_descriptor_type | access_read_write | access_accessed,
+    .flags = flag_granularity_4k | flag_size_32,
 }, .user_data = .{
     .limit_lo = 0xffff,
     .limit_hi = 0xf,
-    .access = ACCESS_P | ACCESS_RING_3 | ACCESS_DESCR_TYPE | ACCESS_RW | ACCESS_A,
-    .flags = FLAGS_GRANULARITY_4K | FLAGS_SIZE_32,
+    .access = access_present | access_ring_3 | access_descriptor_type | access_read_write | access_accessed,
+    .flags = flag_granularity_4k | flag_size_32,
 }, .user_code = .{
     .limit_lo = 0xffff,
     .limit_hi = 0xf,
-    .access = ACCESS_P | ACCESS_RING_3 | ACCESS_DESCR_TYPE | ACCESS_E | ACCESS_RW | ACCESS_A,
-    .flags = FLAGS_GRANULARITY_4K | FLAGS_LONG_MODE,
+    .access = access_present | access_ring_3 | access_descriptor_type | access_executable | access_read_write | access_accessed,
+    .flags = flag_granularity_4k | flag_long_mode,
 }, .tss = .{} };
 
 var tss: Tss align(64) = .{
@@ -104,19 +104,19 @@ var tss: Tss align(64) = .{
     .iomap_base = @sizeOf(Tss),
 };
 
-var kernel_stack: [KERNEL_STACK_SIZE]u8 align(16) = undefined;
+var kernel_stack: [kernel_stack_size]u8 align(16) = undefined;
 
 /// NOTE this function does `cli`
 pub fn load() void {
     // the stack grows downward, so point to the end of the array.
-    tss.rsp0 = @intFromPtr(&kernel_stack) + KERNEL_STACK_SIZE;
+    tss.rsp0 = @intFromPtr(&kernel_stack) + kernel_stack_size;
 
     const tss_addr = @intFromPtr(&tss);
     gdt.tss = .{
         .low = .{
             .limit_lo = @sizeOf(Tss) - 1,
             .base_lo = @truncate(tss_addr),
-            .access = ACCESS_P | ACCESS_RING_0 | SYSTEM_ACCESS_TYPE_TSS_AVAIL,
+            .access = access_present | access_ring_0 | system_access_tss_available,
             .base_hi = @truncate(tss_addr >> 24),
         },
         .base_upper = @truncate(tss_addr >> 32),

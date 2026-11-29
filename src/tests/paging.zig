@@ -4,7 +4,7 @@ const paging = @import("../arch/x86_64/paging.zig");
 const idt = @import("../arch/x86_64/idt.zig");
 
 pub const test_suite = runner.TestSuite{
-    .set_up_env = setUpEnv,
+    .setUpEnv = setUpEnv,
     .tests = &tests,
 };
 
@@ -36,7 +36,7 @@ const FaultTrap = struct {
 var fault_trap: FaultTrap = .{};
 
 fn testingPageFaultHandler(frame: *idt.InterruptFrame) void {
-    const expected = fault_trap.expected_addr orelse unreachable;
+    const expected = fault_trap.expected_addr.?;
     const cr2 = readCr2();
     if (cr2 != expected) unreachable;
 
@@ -47,18 +47,18 @@ fn testingPageFaultHandler(frame: *idt.InterruptFrame) void {
 }
 
 // 1 gib aligned + lower half
-const TEST_BASE: mem.VirtAddr = 0x0000_1000_0000_0000;
+const test_base: mem.VirtAddr = 0x0000_1000_0000_0000;
 
 fn testAlignment() !void {
-    try runner.expectError(paging.Error.not_aligned, paging.map(TEST_BASE + 1, 0x1000, .base, .{}));
-    try runner.expectError(paging.Error.not_aligned, paging.map(TEST_BASE, 0x1001, .base, .{}));
-    try runner.expectError(paging.Error.not_aligned, paging.map(TEST_BASE + 0x1000, 0x20_0000, .huge, .{}));
-    try runner.expectError(paging.Error.not_aligned, paging.map(TEST_BASE + 0x20_0000, 0x4000_0000, .gigantic, .{}));
-    try runner.expectError(paging.Error.not_aligned, paging.unmap(TEST_BASE + 0x1000, .huge));
+    try runner.expectError(paging.Error.NotAligned, paging.map(test_base + 1, 0x1000, .base, .{}));
+    try runner.expectError(paging.Error.NotAligned, paging.map(test_base, 0x1001, .base, .{}));
+    try runner.expectError(paging.Error.NotAligned, paging.map(test_base + 0x1000, 0x20_0000, .huge, .{}));
+    try runner.expectError(paging.Error.NotAligned, paging.map(test_base + 0x20_0000, 0x4000_0000, .gigantic, .{}));
+    try runner.expectError(paging.Error.NotAligned, paging.unmap(test_base + 0x1000, .huge));
 }
 
 fn testBaseMapUnmapAndTlb() !void {
-    const virt = TEST_BASE;
+    const virt = test_base;
     const frame_a = try mem.pmm.allocator.alloc();
     defer mem.pmm.allocator.free(frame_a) catch {};
     const frame_b = try mem.pmm.allocator.alloc();
@@ -82,21 +82,21 @@ fn testBaseMapUnmapAndTlb() !void {
 }
 
 fn testDoubleMapAndUnmap() !void {
-    const virt = TEST_BASE + 0x1000;
+    const virt = test_base + 0x1000;
     const frame = try mem.pmm.allocator.alloc();
     defer mem.pmm.allocator.free(frame) catch {};
 
-    try runner.expectError(paging.Error.already_unmapped, paging.unmap(virt, .base));
+    try runner.expectError(paging.Error.AlreadyUnmapped, paging.unmap(virt, .base));
 
     try paging.map(virt, frame, .base, .{});
-    try runner.expectError(paging.Error.already_mapped, paging.map(virt, frame, .base, .{}));
+    try runner.expectError(paging.Error.AlreadyMapped, paging.map(virt, frame, .base, .{}));
 
     try paging.unmap(virt, .base);
-    try runner.expectError(paging.Error.already_unmapped, paging.unmap(virt, .base));
+    try runner.expectError(paging.Error.AlreadyUnmapped, paging.unmap(virt, .base));
 }
 
 fn testHugeAndGigantic() !void {
-    const virt_2m = TEST_BASE + 0x20_0000;
+    const virt_2m = test_base + 0x20_0000;
     try paging.map(virt_2m, 0x0, .huge, .{ .writable = false });
     defer paging.unmap(virt_2m, .huge) catch {};
 
@@ -105,7 +105,7 @@ fn testHugeAndGigantic() !void {
     const via_hhdm: *const volatile u64 = @ptrFromInt(paging.hhdm_offset + offset_2m);
     try runner.expectEqual(via_hhdm.*, via_huge.*);
 
-    const virt_1g = TEST_BASE + 0x4000_0000;
+    const virt_1g = test_base + 0x4000_0000;
     try paging.map(virt_1g, 0x0, .gigantic, .{ .writable = false });
     defer paging.unmap(virt_1g, .gigantic) catch {};
 
@@ -116,22 +116,22 @@ fn testHugeAndGigantic() !void {
 }
 
 fn testWrongSizeErrors() !void {
-    const virt_2m = TEST_BASE + 0x40_0000;
+    const virt_2m = test_base + 0x40_0000;
 
     try paging.map(virt_2m, 0x0, .huge, .{});
-    try runner.expectError(paging.Error.wrong_size_of_mapping, paging.map(virt_2m + 0x1000, 0x1000, .base, .{}));
-    try runner.expectError(paging.Error.wrong_size_of_mapping, paging.unmap(virt_2m, .base));
+    try runner.expectError(paging.Error.WrongSizeOfMapping, paging.map(virt_2m + 0x1000, 0x1000, .base, .{}));
+    try runner.expectError(paging.Error.WrongSizeOfMapping, paging.unmap(virt_2m, .base));
     try paging.unmap(virt_2m, .huge);
 
     const frame = try mem.pmm.allocator.alloc();
     defer mem.pmm.allocator.free(frame) catch {};
     try paging.map(virt_2m, frame, .base, .{});
     defer paging.unmap(virt_2m, .base) catch {};
-    try runner.expectError(paging.Error.wrong_size_of_mapping, paging.unmap(virt_2m, .huge));
+    try runner.expectError(paging.Error.WrongSizeOfMapping, paging.unmap(virt_2m, .huge));
 }
 
 fn testWriteProtection() !void {
-    const virt = TEST_BASE + 0x2000;
+    const virt = test_base + 0x2000;
     const frame = try mem.pmm.allocator.alloc();
     defer mem.pmm.allocator.free(frame) catch {};
 
@@ -148,7 +148,7 @@ fn testWriteProtection() !void {
 }
 
 fn testNoExecute() !void {
-    const virt = TEST_BASE + 0x3000;
+    const virt = test_base + 0x3000;
     const frame = try mem.pmm.allocator.alloc();
     defer mem.pmm.allocator.free(frame) catch {};
 

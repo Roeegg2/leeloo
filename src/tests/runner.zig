@@ -13,7 +13,7 @@ pub const TestCase = struct {
 };
 
 pub const TestSuite = struct {
-    set_up_env: *const fn () void,
+    setUpEnv: *const fn () void,
     tests: []const TestCase,
 };
 
@@ -29,7 +29,7 @@ pub fn runAll() noreturn {
 
     std.log.info("=== Running {d} Kernel Tests ===", .{total});
     for (suites) |suite| {
-        suite.set_up_env();
+        suite.setUpEnv();
         for (suite.tests) |t| {
             std.log.info("[ RUN  ] {s}", .{t.name});
             t.func() catch |err| {
@@ -52,8 +52,8 @@ pub fn exitQemu(code: QemuExitCode) noreturn {
 }
 
 pub fn expectEqual(expected: anytype, actual: anytype) !void {
-    const T = @TypeOf(actual);
-    const exp: T = expected;
+    const ActualType = @TypeOf(actual);
+    const exp: ActualType = expected;
     if (exp != actual) {
         std.log.err("  expected {any}, got {any}", .{ exp, actual });
         return error.AssertionFailed;

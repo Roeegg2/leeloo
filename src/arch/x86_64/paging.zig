@@ -4,10 +4,10 @@ const mem = @import("kernel").mem;
 pub var hhdm_offset: u64 = undefined;
 
 pub const Error = error{
-    not_aligned,
-    already_mapped,
-    already_unmapped,
-    wrong_size_of_mapping,
+    NotAligned,
+    AlreadyMapped,
+    AlreadyUnmapped,
+    WrongSizeOfMapping,
 };
 
 pub const PageSize = enum(u64) {
@@ -82,11 +82,11 @@ fn walkPageTable(addr: mem.VirtAddr, size: PageSize) !*Entry {
         const index = getIndexOfLevel(addr, level);
         const entry = &table[index];
         if (!entry.present)
-            return Error.already_unmapped;
+            return Error.AlreadyUnmapped;
         // when a page is marked as `huge`, it means it's the last page. but if we're still in the
         // the loop, it means we have yet to reach what SHOULD'VE been the last level...
         if (entry.huge)
-            return Error.wrong_size_of_mapping;
+            return Error.WrongSizeOfMapping;
 
         table = @ptrFromInt(entry.getAddr() + hhdm_offset);
     }
@@ -110,7 +110,7 @@ fn trudgePageTable(addr: mem.VirtAddr, size: PageSize) !*Entry {
         // when a page is marked as `huge`, it means it's the last page. but if we're still in the
         // the loop, it means we have yet to reach what SHOULD'VE been the last level...
         if (entry.huge)
-            return Error.wrong_size_of_mapping;
+            return Error.WrongSizeOfMapping;
 
         table = @ptrFromInt(entry.getAddr() + hhdm_offset);
     }
@@ -128,12 +128,12 @@ fn createTable() !mem.PhysAddr {
 
 pub fn map(virt_addr: mem.VirtAddr, phys_addr: mem.PhysAddr, size: PageSize, flags: Flags) !void {
     if (!std.mem.isAligned(virt_addr, @backingInt(size)) or !std.mem.isAligned(phys_addr, @backingInt(size)))
-        return Error.not_aligned;
+        return Error.NotAligned;
 
     const entry = try trudgePageTable(virt_addr, size);
     // to prevent double map
     if (entry.present)
-        return Error.already_mapped;
+        return Error.AlreadyMapped;
 
     entry.* = Entry.init(phys_addr, flags);
     if (size != .base)
@@ -142,16 +142,16 @@ pub fn map(virt_addr: mem.VirtAddr, phys_addr: mem.PhysAddr, size: PageSize, fla
 
 pub fn unmap(virt_addr: mem.VirtAddr, size: PageSize) !void {
     if (!std.mem.isAligned(virt_addr, @backingInt(size)))
-        return Error.not_aligned;
+        return Error.NotAligned;
 
     const entry = try walkPageTable(virt_addr, size);
     // to prevent double free
     if (!entry.present)
-        return Error.already_unmapped;
+        return Error.AlreadyUnmapped;
     // making sure `size` and huge bit are in congruous (`walkPageTable doesn't check the returned
     // entry!!!)
     if ((size != .base) != entry.huge)
-        return Error.wrong_size_of_mapping;
+        return Error.WrongSizeOfMapping;
 
     // NOTE technically we can just .present = false, but this is prone to leaks and stuff so
     // clearing everything is perhaps safer
@@ -233,9 +233,9 @@ comptime {
 
     // test flag and addr encoding
     const max_phys: u64 = 0x000F_FFFF_FFFF_F000;
-    const e = Entry.init(max_phys, .{ .writable = true, .no_execute = true });
-    const raw: u64 = @bitCast(e);
-    assert(e.getAddr() == max_phys);
+    const entry = Entry.init(max_phys, .{ .writable = true, .no_execute = true });
+    const raw: u64 = @bitCast(entry);
+    assert(entry.getAddr() == max_phys);
     assert(raw == (max_phys | (1 << 0) | (1 << 1) | (1 << 63)));
 
     // check level indexing

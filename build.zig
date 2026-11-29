@@ -76,6 +76,31 @@ pub fn build(b: *Build) void {
 
     const clean = b.addSystemCommand(&.{ "rm", "-rf", "zig-out", ".zig-cache" });
     b.step("clean", "Remove generated build artifacts").dependOn(&clean.step);
+
+    // linter!
+    const zlinter = @import("zlinter");
+    // ...
+    const lint_cmd = b.step("lint", "Lint source code.");
+    lint_cmd.dependOn(step: {
+        // Swap in and out whatever rules you see fit from RULES.md
+        var builder = zlinter.builder(b, .{});
+        builder.addPaths(.{
+            .include_dirs = &.{b.path("src")},
+            .include_files = &.{b.path("build.zig")},
+            .exclude_dirs = &.{b.path("vendor")},
+        });
+        builder.addRule(.{ .builtin = .field_naming }, .{
+            .struct_field_exclude_len = &.{ "r8", "r9", "cs", "ss" },
+        });
+        builder.addRule(.{ .builtin = .declaration_naming }, .{});
+        builder.addRule(.{ .builtin = .function_naming }, .{});
+        builder.addRule(.{ .builtin = .file_naming }, .{});
+        builder.addRule(.{ .builtin = .switch_case_ordering }, .{});
+        builder.addRule(.{ .builtin = .no_unused }, .{});
+        builder.addRule(.{ .builtin = .no_deprecated }, .{});
+        builder.addRule(.{ .builtin = .no_orelse_unreachable }, .{});
+        break :step builder.build();
+    });
 }
 
 /// Freestanding x86_64 with all SIMD/FPU state disabled, so the kernel never
@@ -95,7 +120,7 @@ fn addKernel(
     b: *Build,
     name: []const u8,
     target: Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     limine: *Build.Module,
     test_mode: bool,
 ) *Build.Step.Compile {

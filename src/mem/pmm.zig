@@ -1,11 +1,11 @@
 const std = @import("std");
 const limine = @import("limine");
-const mem = @import("../mem.zig");
+const mem = @import("kernel").mem;
 
-const FRAME_SIZE: usize = 0x1000;
+const frame_size: usize = 0x1000;
 
 pub const Error = error{
-    out_of_memory,
+    OutOfMemory,
 };
 
 pub const BumpAllocator = struct {
@@ -26,10 +26,10 @@ pub const BumpAllocator = struct {
         }
 
         const best = max orelse @panic("No usable memory found");
-        const curr = std.mem.alignForward(u64, best.base, FRAME_SIZE);
-        const end = std.mem.alignBackward(u64, best.base + best.length, FRAME_SIZE);
+        const curr = std.mem.alignForward(u64, best.base, frame_size);
+        const end = std.mem.alignBackward(u64, best.base + best.length, frame_size);
 
-        std.log.info("Bump PMM with start=0x{x} and frame count={}", .{ curr, (end -| curr) / FRAME_SIZE });
+        std.log.info("Bump PMM with start=0x{x} and frame count={}", .{ curr, (end -| curr) / frame_size });
 
         return .{
             .curr = curr,
@@ -39,10 +39,10 @@ pub const BumpAllocator = struct {
 
     pub fn alloc(self: *Self) !mem.PhysAddr {
         if (self.curr >= self.end)
-            return Error.out_of_memory;
+            return Error.OutOfMemory;
 
         const ret = self.curr;
-        self.curr += FRAME_SIZE;
+        self.curr += frame_size;
 
         return ret;
     }

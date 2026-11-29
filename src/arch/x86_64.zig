@@ -1,6 +1,4 @@
-const builtin = @import("builtin");
 const gdt = @import("x86_64/gdt.zig");
-const serial = @import("x86_64/serial.zig");
 const idt = @import("x86_64/idt.zig");
 const paging = @import("x86_64/paging.zig");
 

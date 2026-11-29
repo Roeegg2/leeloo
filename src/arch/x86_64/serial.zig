@@ -1,46 +1,46 @@
 const std = @import("std");
 
-const COM1: u16 = 0x3f8;
+const com1: u16 = 0x3f8;
 
 // when DLAB = 0
-const INTERRUPT_REG: u16 = 1;
-const LINE_CTRL_REG: u16 = 3;
+const interrupt_register: u16 = 1;
+const line_control_register: u16 = 3;
 // when DLAB = 1
-const DIVISOR_LO_REG: u16 = 0;
+const divisor_low_register: u16 = 0;
 // when DLAB = 1
-const DIVISOR_HI_REG: u16 = 1;
-const INTERRUPT_IDENT_REG: u16 = 2;
-const MODEM_CTRL_REG: u16 = 4;
+const divisor_high_register: u16 = 1;
+const interrupt_ident_register: u16 = 2;
+const modem_control_register: u16 = 4;
 // when DLAB = 0
-const DATA_REG: u16 = 0;
-const LINE_STATUS_REG: u16 = 5;
+const data_register: u16 = 0;
+const line_status_register: u16 = 5;
 
-const TEST_MAGIC: u8 = 0xae;
+const test_magic: u8 = 0xae;
 
 const Error = error{
-    faulty_port,
+    FaultyPort,
 };
 
 pub fn init() !void {
     // disable all inerrupts
-    outb(COM1 + INTERRUPT_REG, 0x00);
+    outb(com1 + interrupt_register, 0x00);
     // set DLAB (to set thge baud rate)
-    outb(COM1 + LINE_CTRL_REG, 0x80);
+    outb(com1 + line_control_register, 0x80);
     // set divisor to 38400 baud (we don't need higher speeds right now tbh)
-    outb(COM1 + DIVISOR_LO_REG, 0x03);
-    outb(COM1 + DIVISOR_HI_REG, 0x00);
+    outb(com1 + divisor_low_register, 0x03);
+    outb(com1 + divisor_high_register, 0x00);
     // clear DLAB, set character length to 8 bits, 1 stop bit, and no parity because it's for paranoids
-    outb(COM1 + LINE_CTRL_REG, 0x03);
-    outb(COM1 + INTERRUPT_IDENT_REG, 0xc7);
-    outb(COM1 + MODEM_CTRL_REG, 0x0b);
-    outb(COM1 + MODEM_CTRL_REG, 0x1e);
-    outb(COM1 + DATA_REG, TEST_MAGIC);
+    outb(com1 + line_control_register, 0x03);
+    outb(com1 + interrupt_ident_register, 0xc7);
+    outb(com1 + modem_control_register, 0x0b);
+    outb(com1 + modem_control_register, 0x1e);
+    outb(com1 + data_register, test_magic);
 
-    if (inb(COM1 + DATA_REG) != TEST_MAGIC) {
-        return Error.faulty_port;
+    if (inb(com1 + data_register) != test_magic) {
+        return Error.FaultyPort;
     }
 
-    outb(COM1 + MODEM_CTRL_REG, 0x0f);
+    outb(com1 + modem_control_register, 0x0f);
 }
 
 const Writer = struct {
@@ -77,20 +77,20 @@ const Writer = struct {
 // CONCURRENCY lock before accessing to prevent buffer corruption
 pub fn printFmt(comptime fmt: []const u8, args: anytype) void {
     var buf: [256]u8 = undefined;
-    var cw = Writer.init(&buf);
-    cw.interface.print(fmt, args) catch unreachable;
-    cw.interface.flush() catch unreachable;
+    var writer = Writer.init(&buf);
+    writer.interface.print(fmt, args) catch unreachable;
+    writer.interface.flush() catch unreachable;
 }
 
 pub fn print(str: []const u8) void {
     for (str) |c| {
         while (!isTransmitEmpty()) {}
-        outb(COM1 + DATA_REG, c);
+        outb(com1 + data_register, c);
     }
 }
 
 fn isTransmitEmpty() bool {
-    return (inb(COM1 + LINE_STATUS_REG) & 0x20) != 0;
+    return (inb(com1 + line_status_register) & 0x20) != 0;
 }
 
 fn outb(port: u16, value: u8) void {
