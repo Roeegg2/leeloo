@@ -21,7 +21,7 @@ const Error = error{
     FaultyPort,
 };
 
-pub fn init() !void {
+pub fn init() Error!void {
     // disable all inerrupts
     outb(com1 + interrupt_register, 0x00);
     // set DLAB (to set thge baud rate)

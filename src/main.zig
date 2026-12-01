@@ -25,11 +25,12 @@ export fn kmain() noreturn {
     }
 
     const hhdm = hhdm_request.response orelse @panic("limine HHDM not available");
+    mem.hhdm_offset = hhdm.offset;
+
     const memmap = memmap_request.response orelse @panic("limine memory map not available");
+    mem.pmm.initFromLimine(memmap.getEntries()) catch @panic("couldn't initialize PMM");
 
-    mem.pmm.allocator = .initFromLimine(memmap.getEntries());
-
-    arch.init(hhdm.offset);
+    arch.init();
 
     if (build_options.test_mode) test_runner.runAll();
 

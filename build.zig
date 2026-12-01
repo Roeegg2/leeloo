@@ -2,6 +2,7 @@ const std = @import("std");
 const Build = std.Build;
 
 const kernel_root = "src/main.zig";
+const unit_test_root = "src/test_root.zig";
 // must match ENTRY() in linker.ld
 const kernel_entry = "kmain";
 const linker_script = "linker.ld";
@@ -36,14 +37,12 @@ pub fn build(b: *Build) void {
     // Kernel (honours -Doptimize) -> installed into zig-out/
     const kernel = addKernel(b, "kernel", target, optimize, limine_module, false);
     b.installArtifact(kernel);
-
     const run = addQemu(b, addIso(b, kernel, "leeloo.iso"), &.{"-no-shutdown"});
     b.step("run", "Run the kernel in QEMU").dependOn(&run.step);
 
     const debug_kernel = addKernel(b, "kernel-debug", target, .Debug, limine_module, false);
     const install_debug = b.addInstallArtifact(debug_kernel, .{});
     const debug_iso = addIso(b, debug_kernel, "leeloo-debug.iso");
-
     const debug = addQemu(b, debug_iso, &.{
         "-no-shutdown",
         "-s",
@@ -55,13 +54,13 @@ pub fn build(b: *Build) void {
     });
     debug.step.dependOn(&install_debug.step);
     b.step("debug", "Run the debug kernel in QEMU, paused for GDB").dependOn(&debug.step);
-
     const build_debug = b.step("build-debug", "Build debug kernel + ISO without running QEMU");
     build_debug.dependOn(&install_debug.step);
     build_debug.dependOn(&b.addInstallFile(debug_iso, "leeloo-debug.iso").step);
 
-    const test_kernel = addKernel(b, "kernel-test", target, .Debug, limine_module, true);
-    const test_iso = addIso(b, test_kernel, "leeloo-test.iso");
+    // integration testing
+    const test_integration_kernel = addKernel(b, "kernel-test-integration", target, .Debug, limine_module, true);
+    const test_integration_iso = addIso(b, test_integration_kernel, "leeloo-test.iso");
     const run_tests = b.addSystemCommand(&.{
         "sh",
         "-c",
@@ -70,10 +69,31 @@ pub fn build(b: *Build) void {
         "--",
     });
     run_tests.expectExitCode(33);
-    run_tests.addFileArg(test_iso);
+    run_tests.addFileArg(test_integration_iso);
     run_tests.stdio = .inherit;
-    b.step("test", "Run automated kernel tests in QEMU").dependOn(&run_tests.step);
+    b.step("test-integration", "Run automated integration tests in QEMU").dependOn(&run_tests.step);
 
+    // host side unit testing
+    const test_options = b.addOptions();
+    test_options.addOption(bool, "test_mode", false);
+
+    const unit_mod = b.createModule(.{
+        .root_source_file = b.path(unit_test_root),
+        .target = b.resolveTargetQuery(.{}), // native host
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "limine", .module = limine_module },
+            .{ .name = "build_options", .module = test_options.createModule() },
+        },
+    });
+    // Same self-import trick as addKernel, so `@import("kernel")` works in files under test.
+    unit_mod.addImport("kernel", unit_mod);
+
+    const unit_tests = b.addTest(.{ .root_module = unit_mod });
+    const run_unit_tests = b.addRunArtifact(unit_tests);
+    b.step("test", "Run host-side unit tests").dependOn(&run_unit_tests.step);
+
+    // clean
     const clean = b.addSystemCommand(&.{ "rm", "-rf", "zig-out", ".zig-cache" });
     b.step("clean", "Remove generated build artifacts").dependOn(&clean.step);
 

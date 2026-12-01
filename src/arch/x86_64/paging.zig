@@ -1,13 +1,12 @@
 const std = @import("std");
 const mem = @import("kernel").mem;
 
-pub var hhdm_offset: u64 = undefined;
-
 pub const Error = error{
     NotAligned,
     AlreadyMapped,
     AlreadyUnmapped,
     WrongSizeOfMapping,
+    OutOfMemory,
 };
 
 pub const PageSize = enum(u64) {
@@ -75,7 +74,7 @@ fn getIndexOfLevel(addr: mem.VirtAddr, level: usize) u9 {
     return @truncate(addr >> shift);
 }
 
-fn walkPageTable(addr: mem.VirtAddr, size: PageSize) !*Entry {
+fn walkPageTable(addr: mem.VirtAddr, size: PageSize) Error!*Entry {
     var table = getPml4();
     var level: usize = 4;
     while (level > size.finalLevel()) : (level -= 1) {
@@ -88,20 +87,20 @@ fn walkPageTable(addr: mem.VirtAddr, size: PageSize) !*Entry {
         if (entry.huge)
             return Error.WrongSizeOfMapping;
 
-        table = @ptrFromInt(entry.getAddr() + hhdm_offset);
+        table = @ptrFromInt(entry.getAddr() + mem.hhdm_offset);
     }
 
     return &table[getIndexOfLevel(addr, level)];
 }
 
-fn trudgePageTable(addr: mem.VirtAddr, size: PageSize) !*Entry {
+fn trudgePageTable(addr: mem.VirtAddr, size: PageSize) Error!*Entry {
     var table = getPml4();
     var level: usize = 4;
     while (level > size.finalLevel()) : (level -= 1) {
         const index = getIndexOfLevel(addr, level);
         const entry = &table[index];
         if (!entry.present) {
-            const table_addr = try createTable();
+            const table_addr = createTable() catch return Error.OutOfMemory;
             entry.* = Entry.init(table_addr, .{
                 .writable = true,
                 .no_execute = false,
@@ -112,21 +111,21 @@ fn trudgePageTable(addr: mem.VirtAddr, size: PageSize) !*Entry {
         if (entry.huge)
             return Error.WrongSizeOfMapping;
 
-        table = @ptrFromInt(entry.getAddr() + hhdm_offset);
+        table = @ptrFromInt(entry.getAddr() + mem.hhdm_offset);
     }
 
     return &table[getIndexOfLevel(addr, level)];
 }
 
 fn createTable() !mem.PhysAddr {
-    const addr = try mem.pmm.allocator.alloc();
-    const table: *Table = @ptrFromInt(addr + hhdm_offset);
+    const addr = try mem.pmm.allocator.alloc(1);
+    const table: *Table = @ptrFromInt(addr + mem.hhdm_offset);
     @memset(table, Entry{});
 
     return addr;
 }
 
-pub fn map(virt_addr: mem.VirtAddr, phys_addr: mem.PhysAddr, size: PageSize, flags: Flags) !void {
+pub fn map(virt_addr: mem.VirtAddr, phys_addr: mem.PhysAddr, size: PageSize, flags: Flags) Error!void {
     if (!std.mem.isAligned(virt_addr, @backingInt(size)) or !std.mem.isAligned(phys_addr, @backingInt(size)))
         return Error.NotAligned;
 
@@ -140,7 +139,7 @@ pub fn map(virt_addr: mem.VirtAddr, phys_addr: mem.PhysAddr, size: PageSize, fla
         entry.huge = true;
 }
 
-pub fn unmap(virt_addr: mem.VirtAddr, size: PageSize) !void {
+pub fn unmap(virt_addr: mem.VirtAddr, size: PageSize) Error!void {
     if (!std.mem.isAligned(virt_addr, @backingInt(size)))
         return Error.NotAligned;
 
@@ -169,7 +168,7 @@ fn getPml4() *Table {
     // NOTE technically CR3 doesn't follow the `Entry` format, but it the address fields fit so it's
     // just safer to cast and use that way
     const entry: Entry = @bitCast(cr3_raw);
-    return @ptrFromInt(entry.getAddr() + hhdm_offset);
+    return @ptrFromInt(entry.getAddr() + mem.hhdm_offset);
 }
 
 fn loadPml4(addr: mem.PhysAddr) void {
@@ -197,15 +196,15 @@ fn enablePge() void {
     );
 }
 
-pub fn initFromLimine() !void {
+pub fn initFromLimine() void {
     // NOTE Limine should've already set EFER.NXE bit for us, so no need to do it ourselves
     // NOTE I haven't checked whether Limine enables CR4.PGE and whether it zeroes out the entries
     // instead just ignoring the flags it doesn't care about. but tbh either way I don't care if
     // some of the pages are global right now. either way I'm setting it up because why not :)
     enablePge();
 
-    const new_pml4_phys = try createTable();
-    const new_pml4: *Table = @ptrFromInt(new_pml4_phys + hhdm_offset);
+    const new_pml4_phys = createTable() catch @panic("can't allocate memory for the initial PML4");
+    const new_pml4: *Table = @ptrFromInt(new_pml4_phys + mem.hhdm_offset);
     const old_pml4 = getPml4();
 
     // simply preserve the mapping Limine has set up

@@ -1,57 +1,59 @@
+const mem = @import("kernel").mem;
 const std = @import("std");
 const limine = @import("limine");
-const mem = @import("kernel").mem;
+const pmm = @import("pmm/bitmap.zig");
 
-const frame_size: usize = 0x1000;
+// NOTE must make sure `hhdm_offset.mem` is initialized before calling this
+pub fn initFromLimine(memmap_entries: []const *limine.MemoryMapEntry) pmm.Error!void {
+    var highest_addr: usize = 0;
+    var max: ?*limine.MemoryMapEntry = null;
 
-pub const Error = error{
-    OutOfMemory,
-};
-
-pub const BumpAllocator = struct {
-    curr: mem.PhysAddr,
-    end: mem.PhysAddr,
-
-    const Self = @This();
-
-    pub fn initFromLimine(memmap_entries: []*limine.MemoryMapEntry) Self {
-        var max: ?*limine.MemoryMapEntry = null;
-
-        for (memmap_entries) |entry| {
-            if (entry.type != .usable)
-                continue;
-
+    // get biggest memory area + total sized of physical memory
+    for (memmap_entries) |entry| {
+        if (entry.type == .usable) {
             if (max == null or entry.length > max.?.length)
                 max = entry;
         }
-
-        const best = max orelse @panic("No usable memory found");
-        const curr = std.mem.alignForward(u64, best.base, frame_size);
-        const end = std.mem.alignBackward(u64, best.base + best.length, frame_size);
-
-        std.log.info("Bump PMM with start=0x{x} and frame count={}", .{ curr, (end -| curr) / frame_size });
-
-        return .{
-            .curr = curr,
-            .end = end,
-        };
+        highest_addr = @max(highest_addr, entry.base + entry.length);
     }
 
-    pub fn alloc(self: *Self) !mem.PhysAddr {
-        if (self.curr >= self.end)
-            return Error.OutOfMemory;
+    const best = max orelse @panic("No usable memory found");
+    // Limine guarantees "usable" entries are aligned, but being safe wouldn't hurt
+    const curr = std.mem.alignForward(u64, best.base, mem.frame_size);
+    const end = std.mem.alignBackward(u64, best.base + best.length, mem.frame_size);
 
-        const ret = self.curr;
-        self.curr += frame_size;
+    // init a makeshift bump PMM to bootstrap the main bitmap PMM
+    var bump = @import("pmm/bump.zig").BumpAllocator{
+        .curr = curr,
+        .end = end,
+    };
 
-        return ret;
+    // NOTE we don't care if `highest_addr` is aligned or not, since we mark everything as taken by
+    // default in `BitmapAllocator.init()`
+    const total_frames = @divCeil(highest_addr - 0, mem.frame_size);
+    // size of mem in frames -> size of mem in bits
+    const frames_to_alloc = @divCeil(total_frames, mem.frame_size * 8);
+    const bitmap_phys_addr = try bump.alloc(frames_to_alloc);
+
+    const bitmap_ptr: [*]u64 = @ptrFromInt(bitmap_phys_addr + mem.hhdm_offset);
+    const bitmap: []u64 = bitmap_ptr[0..@divCeil(total_frames, 64)];
+
+    allocator = try pmm.BitmapAllocator.init(bitmap, total_frames);
+
+    // free all of the "useable" entries
+    for (memmap_entries) |entry| {
+        if (entry.type != .usable)
+            continue;
+        // one again, alignment not necessary but doesn't hurt either
+        const start = std.mem.alignForward(u64, entry.base, mem.frame_size);
+        const stop = std.mem.alignBackward(u64, entry.base + entry.length, mem.frame_size);
+        if (stop <= start) continue;
+        try allocator.free(start, (stop - start) / mem.frame_size);
     }
 
-    // technically free does "nothing" on bump, but I figured it's good practice to call `free()` anyway
-    pub fn free(self: *Self, addr: mem.PhysAddr) !void {
-        _ = self;
-        _ = addr;
-    }
-};
+    // NOTE IMPORTANT! allocate back the bitmap's data structures
+    try allocator.allocAt(bitmap_phys_addr, frames_to_alloc);
+}
 
-pub var allocator: BumpAllocator = undefined;
+// NOTE make sure not to use before `initFromLimine()` is called
+pub var allocator: pmm.BitmapAllocator = undefined;

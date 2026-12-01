@@ -2,13 +2,11 @@ const gdt = @import("x86_64/gdt.zig");
 const idt = @import("x86_64/idt.zig");
 const paging = @import("x86_64/paging.zig");
 
-pub fn init(hhdm_offset: u64) void {
+pub fn init() void {
     gdt.load();
     idt.init();
 
-    paging.hhdm_offset = hhdm_offset;
-
-    paging.initFromLimine() catch @panic("failed to initialize paging");
+    paging.initFromLimine();
 }
 
 // halt forever
