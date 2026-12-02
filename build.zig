@@ -8,6 +8,7 @@ const kernel_entry = "kmain";
 const linker_script = "linker.ld";
 const limine_conf = "limine.conf";
 const make_iso_script = "scripts/make-iso.sh";
+const run_qemu_uefi_script = "scripts/run-qemu-uefi.sh";
 
 const qemu_base_args = [_][]const u8{
     "qemu-system-x86_64",
@@ -37,8 +38,11 @@ pub fn build(b: *Build) void {
     // Kernel (honours -Doptimize) -> installed into zig-out/
     const kernel = addKernel(b, "kernel", target, optimize, limine_module, false);
     b.installArtifact(kernel);
-    const run = addQemu(b, addIso(b, kernel, "leeloo.iso"), &.{"-no-shutdown"});
+    const iso = addIso(b, kernel, "leeloo.iso");
+    const run = addQemu(b, iso, &.{"-no-shutdown"});
     b.step("run", "Run the kernel in QEMU").dependOn(&run.step);
+    const run_uefi = addQemuUefi(b, iso);
+    b.step("run-uefi", "Run the kernel in QEMU with UEFI firmware").dependOn(&run_uefi.step);
 
     const debug_kernel = addKernel(b, "kernel-debug", target, .Debug, limine_module, false);
     const install_debug = b.addInstallArtifact(debug_kernel, .{});
@@ -173,7 +177,8 @@ fn addKernel(
 
 /// Bundles the kernel and Limine config into a bootable ISO.
 fn addIso(b: *Build, kernel: *Build.Step.Compile, iso_name: []const u8) Build.LazyPath {
-    const cmd = b.addSystemCommand(&.{ "sh", make_iso_script });
+    const cmd = b.addSystemCommand(&.{"sh"});
+    cmd.addFileArg(b.path(make_iso_script));
     cmd.addFileArg(kernel.getEmittedBin());
     cmd.addFileArg(b.path(limine_conf));
     return cmd.addOutputFileArg(iso_name);
@@ -185,5 +190,13 @@ fn addQemu(b: *Build, iso: Build.LazyPath, extra_args: []const []const u8) *Buil
     cmd.addArg("-cdrom");
     cmd.addFileArg(iso);
     cmd.addArgs(extra_args);
+    return cmd;
+}
+
+/// Boots `iso` in QEMU using OVMF firmware from the OVMF_FD environment variable.
+fn addQemuUefi(b: *Build, iso: Build.LazyPath) *Build.Step.Run {
+    const cmd = b.addSystemCommand(&.{"sh"});
+    cmd.addFileArg(b.path(run_qemu_uefi_script));
+    cmd.addFileArg(iso);
     return cmd;
 }

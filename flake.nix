@@ -26,7 +26,9 @@
               xorriso
               mtools
               dosfstools
-              gdb
+                    (pkgs.writeShellScriptBin "gdb" ''
+        exec ${pkgs.gdb}/bin/gdb -ex "target remote localhost:1234" "$@"
+      '')
             ];
 
             LIMINE_DIR = "${pkgs.limine-full}/share/limine";

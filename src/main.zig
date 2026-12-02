@@ -7,14 +7,16 @@ pub const arch = @import("arch/x86_64.zig");
 pub const serial = @import("arch/x86_64/serial.zig");
 pub const mem = @import("mem.zig");
 pub const panic = std.debug.FullPanic(kernelPanic);
+pub const acpi = @import("acpi.zig");
 
 export var start_marker: limine.RequestsStartMarker linksection(".limine_requests_start") = .{};
 export var end_marker: limine.RequestsEndMarker linksection(".limine_requests_end") = .{};
 
-export var base_revision: limine.BaseRevision linksection(".limine_requests") = .init(3);
+export var base_revision: limine.BaseRevision linksection(".limine_requests") = .init(6);
 export var framebuffer_request: limine.FramebufferRequest linksection(".limine_requests") = .{};
 export var memmap_request: limine.MemoryMapRequest linksection(".limine_requests") = .{};
 export var hhdm_request: limine.HhdmRequest linksection(".limine_requests") = .{};
+export var rsdp_request: limine.RsdpRequest linksection(".limine_requests") = .{};
 
 export fn kmain() noreturn {
     // first, init serial since it doesn't require anything from qemu
@@ -31,6 +33,9 @@ export fn kmain() noreturn {
     mem.pmm.initFromLimine(memmap.getEntries()) catch @panic("couldn't initialize PMM");
 
     arch.init();
+
+    const rsdp = rsdp_request.response orelse @panic("can't get RSDP from limine");
+    acpi.init(rsdp.address) catch @panic("couldn't parse ACPI");
 
     if (build_options.test_mode) test_runner.runAll();
 

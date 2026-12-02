@@ -1,4 +1,5 @@
 const std = @import("std");
+const arch = @import("../x86_64.zig");
 
 const com1: u16 = 0x3f8;
 
@@ -23,24 +24,24 @@ const Error = error{
 
 pub fn init() Error!void {
     // disable all inerrupts
-    outb(com1 + interrupt_register, 0x00);
+    arch.outb(com1 + interrupt_register, 0x00);
     // set DLAB (to set thge baud rate)
-    outb(com1 + line_control_register, 0x80);
+    arch.outb(com1 + line_control_register, 0x80);
     // set divisor to 38400 baud (we don't need higher speeds right now tbh)
-    outb(com1 + divisor_low_register, 0x03);
-    outb(com1 + divisor_high_register, 0x00);
+    arch.outb(com1 + divisor_low_register, 0x03);
+    arch.outb(com1 + divisor_high_register, 0x00);
     // clear DLAB, set character length to 8 bits, 1 stop bit, and no parity because it's for paranoids
-    outb(com1 + line_control_register, 0x03);
-    outb(com1 + interrupt_ident_register, 0xc7);
-    outb(com1 + modem_control_register, 0x0b);
-    outb(com1 + modem_control_register, 0x1e);
-    outb(com1 + data_register, test_magic);
+    arch.outb(com1 + line_control_register, 0x03);
+    arch.outb(com1 + interrupt_ident_register, 0xc7);
+    arch.outb(com1 + modem_control_register, 0x0b);
+    arch.outb(com1 + modem_control_register, 0x1e);
+    arch.outb(com1 + data_register, test_magic);
 
-    if (inb(com1 + data_register) != test_magic) {
+    if (arch.inb(com1 + data_register) != test_magic) {
         return Error.FaultyPort;
     }
 
-    outb(com1 + modem_control_register, 0x0f);
+    arch.outb(com1 + modem_control_register, 0x0f);
 }
 
 const Writer = struct {
@@ -85,25 +86,10 @@ pub fn printFmt(comptime fmt: []const u8, args: anytype) void {
 pub fn print(str: []const u8) void {
     for (str) |c| {
         while (!isTransmitEmpty()) {}
-        outb(com1 + data_register, c);
+        arch.outb(com1 + data_register, c);
     }
 }
 
 fn isTransmitEmpty() bool {
-    return (inb(com1 + line_status_register) & 0x20) != 0;
-}
-
-fn outb(port: u16, value: u8) void {
-    asm volatile ("out %[value], %[port]"
-        :
-        : [value] "{al}" (value),
-          [port] "{dx}" (port),
-    );
-}
-
-fn inb(port: u16) u8 {
-    return asm volatile ("in %[port], %[ret]"
-        : [ret] "={al}" (-> u8),
-        : [port] "{dx}" (port),
-    );
+    return (arch.inb(com1 + line_status_register) & 0x20) != 0;
 }
