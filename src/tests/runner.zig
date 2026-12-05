@@ -1,6 +1,7 @@
 const std = @import("std");
 const arch = @import("kernel").arch;
 const paging_tests = @import("paging.zig");
+const page_allocator_tests = @import("page_allocator.zig");
 
 pub const QemuExitCode = enum(u32) {
     success = 0x10,
@@ -19,6 +20,7 @@ pub const TestSuite = struct {
 
 const suites = [_]*const TestSuite{
     &paging_tests.test_suite,
+    &page_allocator_tests.test_suite,
 };
 
 pub fn runAll() noreturn {

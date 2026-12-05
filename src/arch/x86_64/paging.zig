@@ -139,7 +139,7 @@ pub fn map(virt_addr: mem.VirtAddr, phys_addr: mem.PhysAddr, size: PageSize, fla
         entry.huge = true;
 }
 
-pub fn unmap(virt_addr: mem.VirtAddr, size: PageSize) Error!void {
+fn getEntry(virt_addr: mem.VirtAddr, size: PageSize) Error!*Entry {
     if (!std.mem.isAligned(virt_addr, @backingInt(size)))
         return Error.NotAligned;
 
@@ -152,6 +152,13 @@ pub fn unmap(virt_addr: mem.VirtAddr, size: PageSize) Error!void {
     if ((size != .base) != entry.huge)
         return Error.WrongSizeOfMapping;
 
+    return entry;
+}
+
+pub fn unmap(virt_addr: mem.VirtAddr, size: PageSize) Error!mem.PhysAddr {
+    const entry = try getEntry(virt_addr, size);
+    const ret_addr = entry.getAddr();
+
     // NOTE technically we can just .present = false, but this is prone to leaks and stuff so
     // clearing everything is perhaps safer
     entry.* = .{};
@@ -159,6 +166,13 @@ pub fn unmap(virt_addr: mem.VirtAddr, size: PageSize) Error!void {
     // tell the CPU to refresh the TLB entry
     invlpg(virt_addr);
     // TODO free the whole table if needed??
+
+    return ret_addr;
+}
+
+pub fn translate(virt_addr: mem.VirtAddr, size: PageSize) Error!mem.PhysAddr {
+    const entry = try getEntry(virt_addr, size);
+    return entry.getAddr();
 }
 
 fn getPml4() *Table {

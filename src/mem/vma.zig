@@ -22,12 +22,12 @@ pub const Vma = struct {
     }
 
     // TODO add alignment req?
-    pub fn alloc(self: *Self, page_count: usize) !mem.PhysAddr {
-        if (page_count == 0)
+    pub fn alloc(self: *Self, count: usize) !mem.VirtAddr {
+        if (count == 0)
             return Error.EmptyAlloc;
 
         // NOTE using the std.math for these so we don't get UB on overflow
-        const total_size = std.math.mul(usize, page_count, frame_size) catch return Error.OutOfMemory;
+        const total_size = std.math.mul(usize, count, frame_size) catch return Error.OutOfMemory;
         const next_curr = std.math.add(usize, self.curr, total_size) catch return Error.OutOfMemory;
 
         if (next_curr >= self.end)
@@ -40,9 +40,10 @@ pub const Vma = struct {
     }
 
     // technically free does "nothing" on bump, but I figured it's good practice to call `free()` anyway
-    pub fn free(self: *Self, addr: mem.PhysAddr) !void {
+    pub fn free(self: *Self, addr: mem.VirtAddr, count: usize) !void {
         _ = self;
         _ = addr;
+        _ = count;
     }
 };
 
@@ -61,11 +62,11 @@ test "Vma sequential allocation" {
     };
 
     const addr1 = try vma.alloc(1);
-    try std.testing.expectEqual(@as(mem.PhysAddr, 0x1000), addr1);
+    try std.testing.expectEqual(@as(mem.VirtAddr, 0x1000), addr1);
     try std.testing.expectEqual(@as(mem.VirtAddr, 0x2000), vma.curr);
 
     const addr2 = try vma.alloc(3);
-    try std.testing.expectEqual(@as(mem.PhysAddr, 0x2000), addr2);
+    try std.testing.expectEqual(@as(mem.VirtAddr, 0x2000), addr2);
     try std.testing.expectEqual(@as(mem.VirtAddr, 0x5000), vma.curr);
 }
 
@@ -91,7 +92,7 @@ test "Vma boundary and out-of-memory handling" {
 
     // 1 page succeeds
     const addr = try vma.alloc(1);
-    try std.testing.expectEqual(@as(mem.PhysAddr, 0x1000), addr);
+    try std.testing.expectEqual(@as(mem.VirtAddr, 0x1000), addr);
 
     // Subsequent page hits boundary and fails
     try std.testing.expectError(Error.OutOfMemory, vma.alloc(1));
@@ -103,7 +104,7 @@ test "Vma integer overflow handling" {
         .end = std.math.maxInt(usize),
     };
 
-    // Multiplication overflow (page_count * frame_size)
+    // Multiplication overflow (count * frame_size)
     try std.testing.expectError(Error.OutOfMemory, vma.alloc(std.math.maxInt(usize)));
 
     // Addition overflow (curr + total_size)

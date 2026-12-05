@@ -8,19 +8,20 @@ pub const test_suite = runner.TestSuite{
     .tests = &tests,
 };
 
-// install the page fault handler before we begin
 fn setUpEnv() void {
     idt.registerInterruptHandler(14, testingPageFaultHandler);
 }
 
-// the testing struct the `runner` will run
 const tests = [_]runner.TestCase{
     .{ .name = "paging: alignment validation", .func = &testAlignment },
     .{ .name = "paging: 4KiB map, R/W, unmap & invlpg", .func = &testBaseMapUnmapAndTlb },
+    .{ .name = "paging: multi-page mapping & PT boundary", .func = &testMultiPageAndBoundaries },
     .{ .name = "paging: double map & double unmap errors", .func = &testDoubleMapAndUnmap },
     .{ .name = "paging: wrong_size_of_mapping checks", .func = &testWrongSizeErrors },
     .{ .name = "paging: read-only write protection (#PF)", .func = &testWriteProtection },
     .{ .name = "paging: no-execute NX bit (#PF)", .func = &testNoExecute },
+    .{ .name = "paging: user flag", .func = &testUserFlag },
+    .{ .name = "paging: unmap isolation", .func = &testUnmapIsolation },
 };
 
 // shared state for tests that intentionally trigger #PF
@@ -77,7 +78,7 @@ fn testBaseMapUnmapAndTlb() !void {
     try runner.expectEqual(0xAAAA_BBBB_CCCC_DDDD, ptr.*);
 
     // Unmap must invalidate TLB immediately
-    try paging.unmap(test_base, .base);
+    _ = try paging.unmap(test_base, .base);
     const err_code = try expectReadFault(test_base);
     // presnet = 0
     try runner.expectEqual(0, err_code & 0x1);
@@ -87,7 +88,7 @@ fn testBaseMapUnmapAndTlb() !void {
     hhdm_b.* = 0x1111_2222_3333_4444;
 
     try paging.map(test_base, frame_b, .base, .{ .writable = true });
-    defer paging.unmap(test_base, .base) catch {};
+    defer _ = paging.unmap(test_base, .base) catch {};
     try runner.expectEqual(0x1111_2222_3333_4444, ptr.*);
 }
 
@@ -105,7 +106,7 @@ fn testMultiPageAndBoundaries() !void {
     var mapped: usize = 0;
     defer {
         for (0..mapped) |i| {
-            paging.unmap(virt_start + i * 0x1000, .base) catch {};
+            _ = paging.unmap(virt_start + i * 0x1000, .base) catch {};
         }
     }
 
@@ -143,7 +144,7 @@ fn testDoubleMapAndUnmap() !void {
     try runner.expectError(paging.Error.AlreadyMapped, paging.map(virt, frames, .base, .{}));
     try runner.expectError(paging.Error.AlreadyMapped, paging.map(virt, frames + 0x1000, .base, .{ .writable = true }));
 
-    try paging.unmap(virt, .base);
+    _ = try paging.unmap(virt, .base);
     try runner.expectError(paging.Error.AlreadyUnmapped, paging.unmap(virt, .base));
 }
 
@@ -156,13 +157,13 @@ fn testWrongSizeErrors() !void {
     try runner.expectError(paging.Error.WrongSizeOfMapping, paging.map(virt_2m + 0x1000, 0x1000, .base, .{}));
     try runner.expectError(paging.Error.WrongSizeOfMapping, paging.unmap(virt_2m, .base));
     try runner.expectError(paging.Error.WrongSizeOfMapping, paging.unmap(virt_2m + 0x1000, .base));
-    try paging.unmap(virt_2m, .huge);
+    _ = try paging.unmap(virt_2m, .huge);
 
     // 2. 4KiB page mapped -> PD entry is a table (huge=0), cannot map/unmap as 2MiB huge
     const frame = try mem.pmm.allocator.alloc(1);
     defer mem.pmm.allocator.free(frame, 1) catch {};
     try paging.map(virt_2m, frame, .base, .{});
-    defer paging.unmap(virt_2m, .base) catch {};
+    defer _ = paging.unmap(virt_2m, .base) catch {};
 
     try runner.expectError(paging.Error.WrongSizeOfMapping, paging.unmap(virt_2m, .huge));
     // Mapping .huge over an existing PT hits AlreadyMapped since PD.present=1 and PD.huge=0
@@ -171,7 +172,7 @@ fn testWrongSizeErrors() !void {
     // 3. 1GiB gigantic page mapped -> cannot map/unmap 2MiB or 4KiB inside it
     const virt_1g = test_base + 0x8000_0000;
     try paging.map(virt_1g, 0x0, .gigantic, .{});
-    defer paging.unmap(virt_1g, .gigantic) catch {};
+    defer _ = paging.unmap(virt_1g, .gigantic) catch {};
 
     try runner.expectError(paging.Error.WrongSizeOfMapping, paging.map(virt_1g + 0x20_0000, 0x20_0000, .huge, .{}));
     try runner.expectError(paging.Error.WrongSizeOfMapping, paging.map(virt_1g + 0x1000, 0x1000, .base, .{}));
@@ -187,7 +188,7 @@ fn testWriteProtection() !void {
     @as(*volatile u64, @ptrFromInt(frame + mem.hhdm_offset)).* = 0xDEADBEEF;
 
     try paging.map(virt, frame, .base, .{ .writable = false });
-    defer paging.unmap(virt, .base) catch {};
+    defer _ = paging.unmap(virt, .base) catch {};
 
     const ptr: *volatile u64 = @ptrFromInt(virt);
     try runner.expectEqual(0xDEADBEEF, ptr.*);
@@ -207,10 +208,10 @@ fn testNoExecute() !void {
     try paging.map(virt, frame, .base, .{ .no_execute = false });
     const func: *const fn () callconv(.c) void = @ptrFromInt(virt);
     func();
-    try paging.unmap(virt, .base);
+    _ = try paging.unmap(virt, .base);
 
     try paging.map(virt, frame, .base, .{ .no_execute = true });
-    defer paging.unmap(virt, .base) catch {};
+    defer _ = paging.unmap(virt, .base) catch {};
 
     // #PF error code: Bit 0 (P=1) | Bit 4 (I/D=1, instruction fetch) = 0x11
     const err_code = try expectExecFault(virt);
@@ -223,7 +224,7 @@ fn testUserFlag() !void {
     defer mem.pmm.allocator.free(frame, 1) catch {};
 
     try paging.map(virt, frame, .base, .{ .writable = true, .user = true });
-    defer paging.unmap(virt, .base) catch {};
+    defer _ = paging.unmap(virt, .base) catch {};
 
     const ptr: *volatile u64 = @ptrFromInt(virt);
     ptr.* = 0x1234_5678_9ABC_DEF0;
@@ -241,12 +242,12 @@ fn testUnmapIsolation() !void {
         @as(*volatile u64, @ptrFromInt(v)).* = 0xAA00 + i;
     }
     defer {
-        paging.unmap(base, .base) catch {};
-        paging.unmap(base + 0x3000, .base) catch {};
+        _ = paging.unmap(base, .base) catch {};
+        _ = paging.unmap(base + 0x3000, .base) catch {};
     }
 
-    try paging.unmap(base + 0x1000, .base);
-    try paging.unmap(base + 0x2000, .base);
+    _ = try paging.unmap(base + 0x1000, .base);
+    _ = try paging.unmap(base + 0x2000, .base);
 
     // Outer pages must still work
     try runner.expectEqual(0xAA00, @as(*volatile u64, @ptrFromInt(base)).*);

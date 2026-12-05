@@ -13,7 +13,7 @@ pub const Error = error{
 };
 
 // NOTE alloc/free of frame 0x0 isn't handled here. as part of `init` logic, it's marked as
-// allocated by default - it's up to us to not free and use it if we shouldn't. enforcing this 
+// allocated by default - it's up to us to not free and use it if we shouldn't. enforcing this
 // universally at the PMM level feels wrong.
 pub const BitmapAllocator = struct {
     // NOTE technically could be a usize, but it's simpler using u64 because of the known alignment
@@ -148,9 +148,9 @@ pub const BitmapAllocator = struct {
         // handle the case where the bits are all contained to a single word
         if (start_index == end_index) {
             const mask = start_mask & end_mask;
-            if (set) 
-                self.bitmap[start_index] |= mask 
-            else 
+            if (set)
+                self.bitmap[start_index] |= mask
+            else
                 self.bitmap[start_index] &= ~mask;
             return;
         }
