@@ -96,7 +96,7 @@ fn remapPages(old_base_addr: VirtAddr, old_count: usize, new_count: usize) !Virt
     }
 
     // PART 2: handle the remapping of the OG pages:
-    // rollback to the previous allocation if we can't map into the newly allocated virtual 
+    // rollback to the previous allocation if we can't map into the newly allocated virtual
     // addresses (rare, but could happen if say we crossed a 2mb boundary AND we don't have enough
     // mem for a new table)
     var aliased: usize = 0;
@@ -129,7 +129,7 @@ pub inline fn byteToPageCount(len: usize) usize {
 /// allocator wrapper to interface with Zig's built in allocators
 ///
 /// check out Allocaotr.VTable docs fopr more info
-pub const PageAllocator = struct {
+pub const page_allocator = struct {
     const vtable: Allocator.VTable = .{
         .alloc = alloc,
         .resize = resize,
@@ -189,5 +189,33 @@ pub const PageAllocator = struct {
         const addr: VirtAddr = @intFromPtr(memory.ptr);
         unmapAndFreePages(addr, byteToPageCount(memory.len)) catch |err|
             std.debug.panic("page free failed at 0x{x}: {s}", .{ addr, @errorName(err) });
+    }
+};
+
+// TODO make this generic when needed?
+pub const Mmio = struct {
+    base: VirtAddr,
+
+    const flags: paging.Flags = .{ .writable = true, .user = false, .write_through = true, .cache_disable = true, .no_execute = true };
+
+    const Self = @This();
+
+    pub fn init(phys_addr: PhysAddr) !Self {
+        const virt_addr = phys_addr + hhdm_offset;
+        try paging.map(virt_addr, phys_addr, paging.PageSize.base, flags);
+
+        return Self{
+            .base = virt_addr,
+        };
+    }
+
+    pub inline fn read(self: Self, offset: usize) u32 {
+        const ptr: *volatile u32 = @ptrFromInt(self.base + offset);
+        return ptr.*;
+    }
+
+    pub inline fn write(self: Self, offset: usize, value: u32) void {
+        const ptr: *volatile u32 = @ptrFromInt(self.base + offset);
+        ptr.* = value;
     }
 };

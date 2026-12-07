@@ -11,14 +11,14 @@ pub const test_suite = runner.TestSuite{
 fn setUpEnv() void {}
 
 const tests = [_]runner.TestCase{
-    .{ .name = "PageAllocator: allocate, map, access & free", .func = &testAllocateAndFree },
-    .{ .name = "PageAllocator: resize within pages & shrink", .func = &testResize },
-    .{ .name = "PageAllocator: remap and preserve data", .func = &testRemap },
-    .{ .name = "PageAllocator: backing a Zig arena allocator", .func = &testArenaBacking },
+    .{ .name = "page_allocator: allocate, map, access & free", .func = &testAllocateAndFree },
+    .{ .name = "page_allocator: resize within pages & shrink", .func = &testResize },
+    .{ .name = "page_allocator: remap and preserve data", .func = &testRemap },
+    .{ .name = "page_allocator: backing a Zig arena allocator", .func = &testArenaBacking },
 };
 
 fn testAllocateAndFree() !void {
-    const allocator = mem.PageAllocator.allocator();
+    const allocator = mem.page_allocator.allocator();
     const bytes = try allocator.alloc(u8, mem.frame_size + 1);
     const base = @intFromPtr(bytes.ptr);
 
@@ -41,7 +41,7 @@ fn testAllocateAndFree() !void {
 }
 
 fn testResize() !void {
-    const allocator = mem.PageAllocator.allocator();
+    const allocator = mem.page_allocator.allocator();
     var bytes = try allocator.alloc(u8, 3 * mem.frame_size);
     const base = @intFromPtr(bytes.ptr);
     bytes[0] = 0xA1;
@@ -65,7 +65,7 @@ fn testResize() !void {
 }
 
 fn testRemap() !void {
-    const allocator = mem.PageAllocator.allocator();
+    const allocator = mem.page_allocator.allocator();
     const original = try allocator.alloc(u8, mem.frame_size);
     const old_base = @intFromPtr(original.ptr);
     original[0] = 0xDE;
@@ -94,7 +94,7 @@ fn testRemap() !void {
 }
 
 fn testArenaBacking() !void {
-    var arena = std.heap.ArenaAllocator.init(mem.PageAllocator.allocator());
+    var arena = std.heap.ArenaAllocator.init(mem.page_allocator.allocator());
     const allocator = arena.allocator();
     const backing_base = mem.vma.allocator.curr;
 

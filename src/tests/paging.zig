@@ -111,9 +111,9 @@ fn testMultiPageAndBoundaries() !void {
     }
 
     for (0..num_pages) |i| {
-        const v = virt_start + i * 0x1000;
-        const p = phys_base + i * 0x1000;
-        try paging.map(v, p, .base, .{ .writable = true });
+        const virt = virt_start + i * 0x1000;
+        const phys = phys_base + i * 0x1000;
+        try paging.map(virt, phys, .base, .{ .writable = true });
         mapped += 1;
     }
 
@@ -237,9 +237,9 @@ fn testUnmapIsolation() !void {
 
     const base = test_base + 0x1_0000;
     for (0..4) |i| {
-        const v = base + i * 0x1000;
-        try paging.map(v, frames + i * 0x1000, .base, .{ .writable = true });
-        @as(*volatile u64, @ptrFromInt(v)).* = 0xAA00 + i;
+        const virt = base + i * 0x1000;
+        try paging.map(virt, frames + i * 0x1000, .base, .{ .writable = true });
+        @as(*volatile u64, @ptrFromInt(virt)).* = 0xAA00 + i;
     }
     defer {
         _ = paging.unmap(base, .base) catch {};

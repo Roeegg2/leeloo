@@ -82,8 +82,7 @@ fn walkPageTable(addr: mem.VirtAddr, size: PageSize) Error!*Entry {
         const entry = &table[index];
         if (!entry.present)
             return Error.AlreadyUnmapped;
-        // when a page is marked as `huge`, it means it's the last page. but if we're still in the
-        // the loop, it means we have yet to reach what SHOULD'VE been the last level...
+        // when a page is marked as `huge`, it means it's the last page. but if we're still in the loop, it means we have yet to reach what SHOULD'VE been the last level...
         if (entry.huge)
             return Error.WrongSizeOfMapping;
 
@@ -106,8 +105,7 @@ fn trudgePageTable(addr: mem.VirtAddr, size: PageSize) Error!*Entry {
                 .no_execute = false,
             });
         }
-        // when a page is marked as `huge`, it means it's the last page. but if we're still in the
-        // the loop, it means we have yet to reach what SHOULD'VE been the last level...
+        // when a page is marked as `huge`, it means it's the last page. but if we're still in the the loop, it means we have yet to reach what SHOULD'VE been the last level...
         if (entry.huge)
             return Error.WrongSizeOfMapping;
 
@@ -147,8 +145,7 @@ fn getEntry(virt_addr: mem.VirtAddr, size: PageSize) Error!*Entry {
     // to prevent double free
     if (!entry.present)
         return Error.AlreadyUnmapped;
-    // making sure `size` and huge bit are in congruous (`walkPageTable doesn't check the returned
-    // entry!!!)
+    // making sure `size` and huge bit are in congruous (`walkPageTable doesn't check the returned entry!!!)
     if ((size != .base) != entry.huge)
         return Error.WrongSizeOfMapping;
 
@@ -159,8 +156,7 @@ pub fn unmap(virt_addr: mem.VirtAddr, size: PageSize) Error!mem.PhysAddr {
     const entry = try getEntry(virt_addr, size);
     const ret_addr = entry.getAddr();
 
-    // NOTE technically we can just .present = false, but this is prone to leaks and stuff so
-    // clearing everything is perhaps safer
+    // NOTE technically we can just .present = false, but this is prone to leaks and stuff so clearing everything is perhaps safer
     entry.* = .{};
 
     // tell the CPU to refresh the TLB entry
@@ -175,35 +171,35 @@ pub fn translate(virt_addr: mem.VirtAddr, size: PageSize) Error!mem.PhysAddr {
     return entry.getAddr();
 }
 
-fn getPml4() *Table {
+inline fn getPml4() *Table {
     const cr3_raw = asm volatile ("mov %%cr3, %[ret]"
         : [ret] "=r" (-> u64),
     );
-    // NOTE technically CR3 doesn't follow the `Entry` format, but it the address fields fit so it's
-    // just safer to cast and use that way
+    // NOTE technically CR3 doesn't follow the `Entry` format, but it the address fields fit so it's just safer to cast and use that way
     const entry: Entry = @bitCast(cr3_raw);
     return @ptrFromInt(entry.getAddr() + mem.hhdm_offset);
 }
 
-fn loadPml4(addr: mem.PhysAddr) void {
+inline fn loadPml4(addr: mem.PhysAddr) void {
     asm volatile ("mov %[pml4], %%cr3"
         :
         : [pml4] "r" (addr),
         : .{ .memory = true });
 }
 
-fn invlpg(addr: mem.VirtAddr) void {
+inline fn invlpg(addr: mem.VirtAddr) void {
     asm volatile ("invlpg (%[addr])"
         :
         : [addr] "r" (addr),
         : .{ .memory = true });
 }
 
-fn enablePge() void {
+inline fn enablePge() void {
     var cr4 = asm volatile ("mov %%cr4, %[cr4]"
         : [cr4] "=r" (-> u64),
     );
-    cr4 |= 1 << 7; // CR4.PGE
+    // CR4.PGE bit
+    cr4 |= 1 << 7;
     asm volatile ("mov %[cr4], %%cr4"
         :
         : [cr4] "r" (cr4),
@@ -212,9 +208,7 @@ fn enablePge() void {
 
 pub fn initFromLimine() void {
     // NOTE Limine should've already set EFER.NXE bit for us, so no need to do it ourselves
-    // NOTE I haven't checked whether Limine enables CR4.PGE and whether it zeroes out the entries
-    // instead just ignoring the flags it doesn't care about. but tbh either way I don't care if
-    // some of the pages are global right now. either way I'm setting it up because why not :)
+    // NOTE I haven't checked whether Limine enables CR4.PGE and whether it zeroes out the entries instead just ignoring the flags it doesn't care about. but tbh either way I don't care if some of the pages are global right now. either way I'm setting it up because why not :)
     enablePge();
 
     const new_pml4_phys = createTable() catch @panic("can't allocate memory for the initial PML4");
@@ -228,7 +222,7 @@ pub fn initFromLimine() void {
 
     loadPml4(new_pml4_phys);
 
-    std.log.info("Paging initialized!", .{});
+    std.log.info("paging initialized!", .{});
 }
 
 comptime {

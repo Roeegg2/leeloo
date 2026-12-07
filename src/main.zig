@@ -7,7 +7,7 @@ pub const arch = @import("arch/x86_64.zig");
 pub const serial = @import("arch/x86_64/serial.zig");
 pub const mem = @import("mem.zig");
 pub const panic = std.debug.FullPanic(kernelPanic);
-// pub const acpi = @import("acpi.zig");
+pub const acpi = @import("acpi.zig");
 
 export var start_marker: limine.RequestsStartMarker linksection(".limine_requests_start") = .{};
 export var end_marker: limine.RequestsEndMarker linksection(".limine_requests_end") = .{};
@@ -19,9 +19,7 @@ export var hhdm_request: limine.HhdmRequest linksection(".limine_requests") = .{
 export var rsdp_request: limine.RsdpRequest linksection(".limine_requests") = .{};
 
 export fn kmain() noreturn {
-    // IF should already be cleared afaik, but whatever
-    asm volatile ("cli");
-
+    asm volatile ("cli" ::: .{ .memory = true });
     // first, init serial since it doesn't require anything from qemu
     serial.init() catch @panic("Cannot initialize serial logging driver");
 
@@ -38,20 +36,12 @@ export fn kmain() noreturn {
     mem.vma.allocator = mem.vma.Vma.init();
     arch.init();
 
-    // const rsdp = rsdp_request.response orelse @panic("can't get RSDP from limine");
-    // acpi.init(rsdp.address) catch @panic("couldn't parse ACPI");
+    var heap = std.heap.ArenaAllocator.init(mem.page_allocator.allocator());
+    defer heap.deinit();
+    const allocator = heap.allocator();
 
-    const backing = mem.PageAllocator.allocator();
-    // arena
-    var arena = std.heap.ArenaAllocator.init(backing);
-    defer arena.deinit();
-    const a = arena.allocator();
-
-    const ptr = a.create(u32) catch @panic("oh no no no");
-    defer a.destroy(ptr); // free it when done
-
-    ptr.* = 42;
-    std.log.debug("value: {}", .{ptr.*});
+    const rsdp = rsdp_request.response orelse @panic("can't get RSDP from limine");
+    acpi.init(rsdp.address, allocator) catch @panic("couldn't parse ACPI");
 
     if (build_options.test_mode) test_runner.runAll();
 
@@ -62,7 +52,7 @@ export fn kmain() noreturn {
 
 pub fn kernelPanic(msg: []const u8, _: ?usize) noreturn {
     // make sure we can panic without being disturbed
-    asm volatile ("cli");
+    asm volatile ("cli" ::: .{ .memory = true });
 
     std.log.err("KERNEL PANIC: {s}", .{msg});
 

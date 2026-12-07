@@ -219,12 +219,12 @@ test "BitmapAllocator: basic alloc and free" {
     // Free first 10 frames
     try alloc.free(0, 10);
 
-    const a1 = try alloc.alloc(4);
-    try std.testing.expectEqual(@as(mem.PhysAddr, 0), a1);
+    const alloc1 = try alloc.alloc(4);
+    try std.testing.expectEqual(@as(mem.PhysAddr, 0), alloc1);
     try std.testing.expectEqual(@as(usize, 4), alloc.hint);
 
-    const a2 = try alloc.alloc(6);
-    try std.testing.expectEqual(@as(mem.PhysAddr, 4 * mem.frame_size), a2);
+    const alloc2 = try alloc.alloc(6);
+    try std.testing.expectEqual(@as(mem.PhysAddr, 4 * mem.frame_size), alloc2);
     try std.testing.expectEqual(@as(usize, 10), alloc.hint);
 
     // Exhausted again
@@ -264,13 +264,13 @@ test "BitmapAllocator: wrap-around search and hint behavior" {
     alloc.hint = 92;
 
     // 3 frames left at 92..95 -> fits before end
-    const a1 = try alloc.alloc(3);
-    try std.testing.expectEqual(@as(mem.PhysAddr, 92 * mem.frame_size), a1);
+    const alloc1 = try alloc.alloc(3);
+    try std.testing.expectEqual(@as(mem.PhysAddr, 92 * mem.frame_size), alloc1);
     try std.testing.expectEqual(@as(usize, 95), alloc.hint);
 
     // Next alloc must wrap around to frame 0
-    const a2 = try alloc.alloc(4);
-    try std.testing.expectEqual(@as(mem.PhysAddr, 0), a2);
+    const alloc2 = try alloc.alloc(4);
+    try std.testing.expectEqual(@as(mem.PhysAddr, 0), alloc2);
     try std.testing.expectEqual(@as(usize, 4), alloc.hint);
 }
 

@@ -12,8 +12,8 @@ const run_qemu_uefi_script = "scripts/run-qemu-uefi.sh";
 
 const qemu_base_args = [_][]const u8{
     "qemu-system-x86_64",
-    "-cpu",
-    "qemu64,+x2apic",
+    // "-cpu",
+    // "qemu64,+x2apic",
     "-m",
     "1G",
     "-serial",

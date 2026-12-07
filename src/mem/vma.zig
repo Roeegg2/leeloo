@@ -119,6 +119,6 @@ test "Vma free is a no-op" {
     };
 
     const addr = try vma.alloc(2);
-    try vma.free(addr);
+    try vma.free(addr, 2);
     try std.testing.expectEqual(@as(mem.VirtAddr, 0x3000), vma.curr);
 }

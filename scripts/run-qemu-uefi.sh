@@ -7,6 +7,7 @@ if [ -z "${OVMF_FD:-}" ] || [ ! -r "$OVMF_FD" ]; then
 fi
 
 exec qemu-system-x86_64 \
+    -cpu qemu64,+x2apic \
     -m 1G \
     -serial stdio \
     -boot d \

@@ -1,13 +1,37 @@
+const std = @import("std");
 const builtin = @import("builtin");
 const gdt = @import("x86_64/gdt.zig");
 const idt = @import("x86_64/idt.zig");
 const paging = @import("x86_64/paging.zig");
 
 pub fn init() void {
+    vendor = findVendor();
     gdt.load();
     idt.init();
 
     paging.initFromLimine();
+}
+
+pub const CpuVendor = enum {
+    amd,
+    intel,
+    unknown,
+};
+
+pub var vendor: CpuVendor = .unknown;
+
+fn findVendor() CpuVendor {
+    // leaf 0, subleaf doesn't matter
+    const result = cpuid(0, 0);
+
+    var magic: [12]u8 = undefined;
+    std.mem.writeInt(u32, magic[0..4], result.ebx, .little);
+    std.mem.writeInt(u32, magic[4..8], result.edx, .little);
+    std.mem.writeInt(u32, magic[8..12], result.ecx, .little);
+
+    if (std.mem.eql(u8, &magic, "GenuineIntel")) return .intel;
+    if (std.mem.eql(u8, &magic, "AuthenticAMD")) return .amd;
+    return .unknown;
 }
 
 // halt forever
